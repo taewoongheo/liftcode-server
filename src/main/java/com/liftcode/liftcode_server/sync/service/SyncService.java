@@ -41,7 +41,8 @@ public class SyncService {
     @Transactional
     public PushResponse push(UUID userId, PushRequest request) {
 
-        User user = userRepository.findById(userId).orElseThrow(
+        // 같은 사용자의 push 를 직렬화한다. 다른 push 는 이 트랜잭션이 끝날 때까지 여기서 기다린다.
+        User user = userRepository.findForUpdateById(userId).orElseThrow(
                 () -> new IllegalStateException("존재하지 않는 사용자입니다."));
 
         List<PushResult> results = new ArrayList<>();
