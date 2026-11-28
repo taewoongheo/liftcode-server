@@ -83,6 +83,10 @@ public class SyncService {
                 }
                 ProgramValues values = valuesReader.read(change.values(), ProgramValues.class);
                 creations.add(new ProgramCreation(change, values));
+            } else {
+                // 일부만 반영된 operation 이 변경 로그에 남지 않도록, 아무것도 쓰기 전에 거부한다.
+                throw new IllegalArgumentException(
+                        "지원하지 않는 변경입니다: " + change.resourceType() + " " + change.changeKind());
             }
         }
 

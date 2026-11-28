@@ -27,7 +27,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 import static com.liftcode.liftcode_server.sync.dto.PushStatus.APPLIED;
 import static com.liftcode.liftcode_server.sync.dto.PushStatus.CONFLICT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -228,6 +230,35 @@ class SyncServiceTest {
 
         assertThatThrownBy(() -> syncService.push(user.getId(), pushRequest(List.of(change))))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("operation 에 지원하지 않는 변경이 섞여 있으면 요청을 거부하고 아무것도 반영하지 않는다")
+    void rejectOperationWithUnsupportedChange() {
+        User user = newUser();
+        PushChange program = createProgram(programValues("ProgramA"));
+        PushChange workout = new PushChange(WORKOUT, UUID.randomUUID(), CREATE, null, Map.of("name", "WorkoutA"));
+        PushRequest request = pushRequest(List.of(program, workout));
+
+        assertThatThrownBy(() -> syncService.push(user.getId(), request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("WORKOUT");
+
+        assertThat(programRepository.findById(program.resourceId())).isEmpty();
+        assertThat(changeLogCount(user)).isZero();
+    }
+
+    @Test
+    @DisplayName("지원하지 않는 변경 종류만 있는 operation 도 APPLIED 로 응답하지 않고 거부한다")
+    void rejectUnsupportedChangeKind() {
+        User user = newUser();
+        PushChange update = new PushChange(PROGRAM, UUID.randomUUID(), UPDATE, 0, Map.of("name", "Renamed"));
+
+        assertThatThrownBy(() -> syncService.push(user.getId(), pushRequest(List.of(update))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("UPDATE");
+
+        assertThat(changeLogCount(user)).isZero();
     }
 
     private User newUser() {
