@@ -1,5 +1,6 @@
 package com.liftcode.liftcode_server.sync.service;
 
+import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.program.repository.ProgramRepository;
 import com.liftcode.liftcode_server.sync.domain.SyncChangeLog;
@@ -43,7 +44,7 @@ public class SyncService {
 
         // 같은 사용자의 push 를 직렬화한다. 다른 push 는 이 트랜잭션이 끝날 때까지 여기서 기다린다.
         User user = userRepository.findForUpdateById(userId).orElseThrow(
-                () -> new IllegalStateException("존재하지 않는 사용자입니다."));
+                () -> new IllegalStateException("User not found: " + userId));
 
         List<PushResult> results = new ArrayList<>();
 
@@ -79,14 +80,14 @@ public class SyncService {
         for (PushChange change : operation.changes()) {
             if (change.resourceType() == PROGRAM && change.changeKind() == CREATE) {
                 if (change.baseVersion() != null) {
-                    throw new IllegalArgumentException("잘못된 요청입니다");
+                    throw new InvalidRequestException(
+                            "A create must not have a base version: " + change.resourceType() + " " + change.resourceId());
                 }
                 ProgramValues values = valuesReader.read(change.values(), ProgramValues.class);
                 creations.add(new ProgramCreation(change, values));
             } else {
-                // 일부만 반영된 operation 이 변경 로그에 남지 않도록, 아무것도 쓰기 전에 거부한다.
-                throw new IllegalArgumentException(
-                        "지원하지 않는 변경입니다: " + change.resourceType() + " " + change.changeKind());
+                throw new InvalidRequestException(
+                        "Unsupported change: " + change.resourceType() + " " + change.changeKind());
             }
         }
 
@@ -109,7 +110,7 @@ public class SyncService {
                 continue;
             }
             if (!existing.getUser().getId().equals(user.getId())) {
-                throw new IllegalArgumentException("다른 사용자의 리소스입니다.");
+                throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
             }
             conflicts.add(new ResourceVersion(PROGRAM, existing.getId(), existing.getVersion()));
         }

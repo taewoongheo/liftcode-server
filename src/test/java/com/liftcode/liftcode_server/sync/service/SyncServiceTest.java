@@ -1,5 +1,6 @@
 package com.liftcode.liftcode_server.sync.service;
 
+import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.program.repository.ProgramRepository;
 import com.liftcode.liftcode_server.sync.domain.SyncChangeLog;
@@ -64,8 +65,9 @@ class SyncServiceTest {
 
         syncService.push(user.getId(), request);
 
-        assertThat(programRepository.findAll().size()).isEqualTo(2);
-        assertThat(syncChangeLogRepository.findAll().size()).isEqualTo(1);
+        // 개발 DB 의 다른 데이터에 영향받지 않도록 이 사용자의 행만 센다.
+        assertThat(programCount(user)).isEqualTo(2);
+        assertThat(changeLogCount(user)).isEqualTo(1);
     }
 
     @Test
@@ -151,7 +153,7 @@ class SyncServiceTest {
 
         PushRequest request = pushRequest(List.of(createProgram(programId, programValues("Taken"))));
         assertThatThrownBy(() -> syncService.push(other.getId(), request))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidRequestException.class);
 
         Program program = programRepository.findById(programId).orElseThrow();
         assertThat(program.getUser().getId()).isEqualTo(owner.getId());
@@ -171,7 +173,7 @@ class SyncServiceTest {
                         "nmae", "typo"))));
 
         assertThatThrownBy(() -> syncService.push(user.getId(), request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("nmae");
     }
 
@@ -183,7 +185,7 @@ class SyncServiceTest {
                 createProgram(Map.of("name", "ProgramA", "progressStartedAt", "not-a-date"))));
 
         assertThatThrownBy(() -> syncService.push(user.getId(), request))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidRequestException.class);
     }
 
     @Test
@@ -194,7 +196,7 @@ class SyncServiceTest {
                 createProgram(Map.of("progressStartedAt", "2026-11-26T09:00:00Z"))));
 
         assertThatThrownBy(() -> syncService.push(user.getId(), request))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidRequestException.class);
     }
 
     @Test
@@ -207,7 +209,7 @@ class SyncServiceTest {
         PushRequest request = pushRequest(List.of(createProgram(values)));
 
         assertThatThrownBy(() -> syncService.push(user.getId(), request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("name");
     }
 
@@ -218,8 +220,19 @@ class SyncServiceTest {
         PushRequest request = pushRequest(List.of(createProgram(Map.of("name", "ProgramA"))));
 
         assertThatThrownBy(() -> syncService.push(user.getId(), request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("progressStartedAt");
+    }
+
+    @Test
+    @DisplayName("Program 생성에 values 가 없으면 요청을 거부한다")
+    void rejectCreateWithoutValues() {
+        User user = newUser();
+        PushRequest request = pushRequest(List.of(createProgram(null)));
+
+        assertThatThrownBy(() -> syncService.push(user.getId(), request))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessage("Missing field 'values'");
     }
 
     @Test
@@ -229,7 +242,7 @@ class SyncServiceTest {
         PushChange change = new PushChange(PROGRAM, UUID.randomUUID(), CREATE, 0, programValues("ProgramA"));
 
         assertThatThrownBy(() -> syncService.push(user.getId(), pushRequest(List.of(change))))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidRequestException.class);
     }
 
     @Test
@@ -241,7 +254,7 @@ class SyncServiceTest {
         PushRequest request = pushRequest(List.of(program, workout));
 
         assertThatThrownBy(() -> syncService.push(user.getId(), request))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("WORKOUT");
 
         assertThat(programRepository.findById(program.resourceId())).isEmpty();
@@ -255,7 +268,7 @@ class SyncServiceTest {
         PushChange update = new PushChange(PROGRAM, UUID.randomUUID(), UPDATE, 0, Map.of("name", "Renamed"));
 
         assertThatThrownBy(() -> syncService.push(user.getId(), pushRequest(List.of(update))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("UPDATE");
 
         assertThat(changeLogCount(user)).isZero();
@@ -286,6 +299,12 @@ class SyncServiceTest {
     private void flushAndClear() {
         em.flush();
         em.clear();
+    }
+
+    private long programCount(User user) {
+        return em.createQuery("select count(p) from Program p where p.user.id = :userId", Long.class)
+                .setParameter("userId", user.getId())
+                .getSingleResult();
     }
 
     private long changeLogCount(User user) {
