@@ -43,14 +43,19 @@ public class ApiExceptionController extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(
             Exception e, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+        ResponseEntity<Object> problemResponse = super.handleExceptionInternal(e, body, headers, statusCode, request);
+        if (problemResponse == null) {
+            return null;
+        }
         if (statusCode.is5xxServerError()) {
             log.error("Unhandled exception", e);
-            return ResponseEntity.status(statusCode).headers(headers)
+            return ResponseEntity.status(statusCode).headers(problemResponse.getHeaders())
                     .body(new ErrorResult(ErrorCode.INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, Instant.now()));
         }
-        // ProblemDetail 의 detail 은 "Failed to read request" 같은 일반 문구라 내부 정보를 드러내지 않는다.
-        String message = body instanceof ProblemDetail problemDetail ? problemDetail.getDetail() : null;
-        return ResponseEntity.status(statusCode).headers(headers)
+        String message = problemResponse.getBody() instanceof ProblemDetail problemDetail
+                ? problemDetail.getDetail()
+                : null;
+        return ResponseEntity.status(statusCode).headers(problemResponse.getHeaders())
                 .body(new ErrorResult(ErrorCode.INVALID_REQUEST, message, Instant.now()));
     }
 

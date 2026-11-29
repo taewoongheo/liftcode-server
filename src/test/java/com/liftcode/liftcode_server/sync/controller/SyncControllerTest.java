@@ -17,7 +17,9 @@ import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -81,6 +83,16 @@ class SyncControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.message").value(not(containsString("com.liftcode"))));
+    }
+
+    @Test
+    @DisplayName("지원하지 않는 HTTP 메서드는 405 와 Spring 이 만든 메시지로 응답한다")
+    void respondMethodNotAllowedWithMessage() throws Exception {
+        mockMvc.perform(get("/sync/{userId}", UUID.randomUUID()))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", "POST"))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("Method 'GET' is not supported."));
     }
 
     @Test
