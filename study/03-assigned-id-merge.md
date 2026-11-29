@@ -15,6 +15,15 @@ Spring Data's `save()` calls `persist` for a new entity and `merge` otherwise. I
 
 `VersionedEntity` declares `private int version`, so Spring Data checks the ID. Every entity sets its UUID in the constructor, so `save()` always calls `merge`.
 
+`VersionedEntity` when this note was written (commit `0f01bfe`):
+
+```java
+@Version
+@ColumnDefault("0")
+@Column(nullable = false)
+private int version;
+```
+
 ## What `merge` does
 
 `merge` treats the object as a copy of a database row. Hibernate cannot tell whether an assigned ID and a primitive version of `0` belong to a new row or an existing one. It runs a `SELECT` for each row and inserts the row when the query returns nothing.

@@ -1,6 +1,50 @@
 # How Spring turns exceptions into error responses
 
-**Status.** To study. The code is in `src/main/java/com/liftcode/liftcode_server/exception/ApiExceptionController.java`.
+**Status.** To study. The code below is `ApiExceptionController` as of commit `cb06dc3`.
+
+```java
+@Slf4j
+@RestControllerAdvice
+public class ApiExceptionController extends ResponseEntityExceptionHandler {
+
+    private static final String INTERNAL_ERROR_MESSAGE = "Internal server error";
+
+    @ExceptionHandler(InvalidRequestException.class)
+    public ResponseEntity<ErrorResult> invalidRequestExceptionHandler(InvalidRequestException e) {
+        log.info("Invalid request: {}", e.getMessage(), e.getCause());
+        return errorResult(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResult> exceptionHandler(Exception e) {
+        log.error("Unhandled exception", e);
+        return errorResult(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception e, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+        ResponseEntity<Object> problemResponse = super.handleExceptionInternal(e, body, headers, statusCode, request);
+        if (problemResponse == null) {
+            return null;
+        }
+        if (statusCode.is5xxServerError()) {
+            log.error("Unhandled exception", e);
+            return ResponseEntity.status(statusCode).headers(problemResponse.getHeaders())
+                    .body(new ErrorResult(ErrorCode.INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, Instant.now()));
+        }
+        String message = problemResponse.getBody() instanceof ProblemDetail problemDetail
+                ? problemDetail.getDetail()
+                : null;
+        return ResponseEntity.status(statusCode).headers(problemResponse.getHeaders())
+                .body(new ErrorResult(ErrorCode.INVALID_REQUEST, message, Instant.now()));
+    }
+
+    private static ResponseEntity<ErrorResult> errorResult(HttpStatus status, ErrorCode code, String message) {
+        return ResponseEntity.status(status).body(new ErrorResult(code, message, Instant.now()));
+    }
+}
+```
 
 ## Goal
 
@@ -50,7 +94,12 @@ Every handler in `ResponseEntityExceptionHandler` ends in `handleExceptionIntern
 1. Calls `super.handleExceptionInternal(...)`. For an `ErrorResponse`, the handler passes a null `body`, and the parent fills it from the exception.
 2. Reads `detail` from the resulting `ProblemDetail` and returns an `ErrorResult` with the same status and headers.
 
-The first version skipped step 1, so the message for a 405 was null.
+The first version (commit `d2d3435`) skipped step 1 and read only the `body` argument, so the message for a 405 was null:
+
+```java
+// First version: body is null for a 405, so message is null.
+String message = body instanceof ProblemDetail problemDetail ? problemDetail.getDetail() : null;
+```
 
 ## Questions to study
 
