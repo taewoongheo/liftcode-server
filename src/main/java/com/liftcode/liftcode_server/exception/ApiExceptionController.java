@@ -14,9 +14,10 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import java.time.Instant;
 
 /**
- * 클라이언트 요청 오류는 400, 그 밖의 예외는 500 으로 응답한다.
- * ResponseEntityExceptionHandler 를 상속해 깨진 JSON, 없는 경로 같은 Spring MVC 예외는 원래 상태 코드를 유지한다.
- * 상속하지 않으면 Exception 핸들러가 이 예외들까지 잡아 500 으로 바꾼다.
+ * Returns 400 for an invalid client request and 500 for any other exception.
+ * Extends {@link ResponseEntityExceptionHandler} so that Spring MVC exceptions, such as an unreadable body
+ * or an unknown path, keep their own status codes. Without it, the {@link Exception} handler would turn
+ * them into 500.
  */
 @Slf4j
 @RestControllerAdvice
@@ -37,7 +38,7 @@ public class ApiExceptionController extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Spring MVC 예외의 응답 본문을 ProblemDetail 대신 ErrorResult 로 맞춘다.
+     * Writes the response for a Spring MVC exception as an {@link ErrorResult} instead of a {@link ProblemDetail}.
      */
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(

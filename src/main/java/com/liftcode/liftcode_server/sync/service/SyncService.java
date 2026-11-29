@@ -72,7 +72,7 @@ public class SyncService {
     }
 
     /**
-     * json values 검증
+     * Validates each change in the operation and reads its values into a typed record.
      */
     private List<ProgramCreation> readCreations(PushOperation operation) {
         List<ProgramCreation> creations = new ArrayList<>();

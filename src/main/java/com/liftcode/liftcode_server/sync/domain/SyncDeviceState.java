@@ -45,7 +45,7 @@ public class SyncDeviceState {
     }
 
     /**
-     * TODO: 예외처리
+     * TODO: Handle these exceptions.
      */
     public void markPulled(long sequence, @NonNull Instant now) {
         if (sequence < 0) throw new IllegalArgumentException("0 보다 작은 시퀀스 불가");

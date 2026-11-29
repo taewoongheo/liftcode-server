@@ -35,8 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
- * 같은 사용자의 push 가 동시에 들어오는 경우를 검증한다.
- * 두 트랜잭션이 실제로 경쟁해야 하므로 테스트 트랜잭션을 쓰지 않고, 만든 데이터는 직접 지운다.
+ * Verifies concurrent pushes for the same user.
+ * The two transactions must actually compete, so the tests run without a test transaction
+ * and delete the data they create.
  */
 @SpringBootTest
 class SyncPushConcurrencyTest {
@@ -99,8 +100,8 @@ class SyncPushConcurrencyTest {
     }
 
     /**
-     * first 를 반영한 뒤 커밋하지 않고 멈춘 상태에서 second 를 보낸다.
-     * second 가 락을 기다리기 시작하면 first 를 커밋하고 두 응답을 돌려준다.
+     * Applies {@code first} and holds its transaction open, then sends {@code second}.
+     * Once {@code second} is waiting for a lock, commits {@code first} and returns both responses.
      */
     private Responses pushWhileFirstIsUncommitted(PushRequest first, PushRequest second) throws Exception {
         CountDownLatch firstApplied = new CountDownLatch(1);
@@ -128,7 +129,7 @@ class SyncPushConcurrencyTest {
         }
     }
 
-    /** DB 에서 락을 기다리는 세션이 생길 때까지 기다린다. */
+    /** Waits until a database session is waiting for a lock. */
     private void awaitLockWait() throws InterruptedException {
         long deadline = System.nanoTime() + SECONDS.toNanos(TIMEOUT_SECONDS);
         while (System.nanoTime() < deadline) {
