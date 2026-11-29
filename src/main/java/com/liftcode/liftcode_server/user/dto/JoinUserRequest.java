@@ -1,3 +1,5 @@
 package com.liftcode.liftcode_server.user.dto;
 
-public record JoinUserRequest (String name) {}
+import lombok.NonNull;
+
+public record JoinUserRequest (@NonNull String name) {}
