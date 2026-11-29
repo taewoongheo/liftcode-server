@@ -44,13 +44,6 @@ public class User extends VersionedEntity {
     @JoinColumn(name = "programId")
     private Program program;
 
-    public void setDefaultGym(Gym gym) {
-        if (gym != null && !getId().equals(gym.getUser().getId())) {
-            throw new IllegalArgumentException("Default gym must belong to the user");
-        }
-        defaultGym = gym;
-    }
-
     public User(@NonNull String name) {
         this.name = name;
     }
