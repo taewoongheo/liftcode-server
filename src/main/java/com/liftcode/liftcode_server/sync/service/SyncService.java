@@ -108,15 +108,17 @@ public class SyncService {
                     case UPDATE -> {
                         if (pushChange.baseVersion() == null) {
                             throw new InvalidRequestException(
-                                    "A update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                                    "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                         }
                         ProgramUpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), ProgramUpdateValues.class);
                         changes.add(new ProgramUpdate(pushChange, parsedValues));
                     }
+                    default -> throw new InvalidRequestException(
+                            "Unsupported change: " + pushChange.resourceType() + " " + pushChange.changeKind());
                 }
             } else {
                 throw new InvalidRequestException(
-                        "Unsupported pushChange: " + pushChange.resourceType() + " " + pushChange.changeKind());
+                        "Unsupported change: " + pushChange.resourceType() + " " + pushChange.changeKind());
             }
         }
 
@@ -173,7 +175,6 @@ public class SyncService {
         return conflicts;
     }
 
-    // create 이름 바꿔야됨
     private PushResult apply(User user, UUID deviceId, PushOperation operation, List<ParsedChange> changes) {
         List<SyncChange> syncChanges = new ArrayList<>();
 

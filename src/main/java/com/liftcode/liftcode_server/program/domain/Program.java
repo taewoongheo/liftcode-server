@@ -2,7 +2,6 @@ package com.liftcode.liftcode_server.program.domain;
 
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.common.domain.VersionedEntity;
-import jakarta.annotation.Nullable;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
