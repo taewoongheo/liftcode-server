@@ -1,0 +1,231 @@
+package com.liftcode.liftcode_server.sync.service;
+
+import com.liftcode.liftcode_server.exception.InvalidRequestException;
+import com.liftcode.liftcode_server.program.domain.Program;
+import com.liftcode.liftcode_server.program.repository.ProgramRepository;
+import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
+import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
+import com.liftcode.liftcode_server.sync.dto.PushChange;
+import com.liftcode.liftcode_server.sync.dto.ResourceVersion;
+import com.liftcode.liftcode_server.sync.service.ProgramChange.Creation;
+import com.liftcode.liftcode_server.sync.service.ProgramChange.CreationValues;
+import com.liftcode.liftcode_server.sync.service.ProgramChange.Deletion;
+import com.liftcode.liftcode_server.sync.service.ProgramChange.Update;
+import com.liftcode.liftcode_server.sync.service.ProgramChange.UpdateValues;
+import com.liftcode.liftcode_server.user.domain.User;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
+
+/**
+ * Handles the {@code PROGRAM} changes of a push: validates each change, checks the changes
+ * against the stored programs, and applies them. {@link SyncService} calls it inside its transaction.
+ */
+@Component
+@RequiredArgsConstructor
+class ProgramSyncHandler implements SyncHandler {
+
+    private final ProgramRepository programRepository;
+    private final SyncValuesReader valuesReader;
+
+    @Override
+    public SyncResourceType resourceType() {
+        return PROGRAM;
+    }
+
+    @Override
+    public ProgramChange parse(PushChange pushChange) {
+        switch (pushChange.changeKind()) {
+            case CREATE -> {
+                if (pushChange.baseVersion() != null) {
+                    throw new InvalidRequestException(
+                            "A create must not have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                CreationValues parsedValues = valuesReader.readAll(pushChange.values(), CreationValues.class);
+                requireValidProgramName(parsedValues.name());
+                return new Creation(pushChange, parsedValues);
+            }
+            case UPDATE -> {
+                if (pushChange.baseVersion() == null) {
+                    throw new InvalidRequestException(
+                            "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
+                if (parsedValues.name() != null) {
+                    requireValidProgramName(parsedValues.name());
+                }
+                return new Update(pushChange, parsedValues);
+            }
+            case DELETE -> {
+                if (pushChange.baseVersion() == null) {
+                    throw new InvalidRequestException(
+                            "A delete must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                if (pushChange.values() != null) {
+                    throw new InvalidRequestException(
+                            "A delete must not have values: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                return new Deletion(pushChange);
+            }
+            case null, default -> throw new InvalidRequestException(
+                    "Unsupported change: " + pushChange.resourceType() + " " + pushChange.changeKind());
+        }
+    }
+
+    /**
+     * Applies the database check on program names before any write, so an invalid name returns 400
+     * instead of failing on the constraint. PostgreSQL's {@code trim} removes only spaces, and its
+     * {@code length} counts characters rather than UTF-16 code units.
+     */
+    private static void requireValidProgramName(String name) {
+        String trimmed = name.replaceAll("^ +| +$", "");
+        int length = trimmed.codePointCount(0, trimmed.length());
+        if (length < 1 || length > Program.MAX_NAME_LENGTH) {
+            throw new InvalidRequestException(
+                    "Field 'name' must be 1 to %d characters long without surrounding spaces"
+                            .formatted(Program.MAX_NAME_LENGTH));
+        }
+    }
+
+    @Override
+    public List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
+        List<ResourceVersion> conflicts = new ArrayList<>();
+
+        List<UUID> programIds = changes.stream()
+                .map(change -> change.pushChange().resourceId())
+                .toList();
+
+        Map<UUID, Program> existingPrograms = programRepository.findAllById(programIds).stream()
+                .collect(Collectors.toMap(Program::getId, Function.identity()));
+
+        // create
+        List<UUID> createdProgramIds = changes.stream()
+                .filter(change -> change.pushChange().changeKind() == CREATE)
+                .map(change -> change.pushChange().resourceId())
+                .toList();
+
+        for (UUID programId : createdProgramIds) {
+            Program existing = existingPrograms.get(programId);
+            if (existing == null) {
+                continue;
+            }
+            if (!existing.getUser().getId().equals(user.getId())) {
+                throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
+            }
+            conflicts.add(new ResourceVersion(PROGRAM, existing.getId(), existing.getVersion()));
+        }
+
+        // update
+        List<PushChange> updates = changes.stream()
+                .map(ParsedChange::pushChange)
+                .filter(pushChange -> pushChange.changeKind() == UPDATE)
+                .toList();
+
+        for (PushChange update : updates) {
+            UUID programId = update.resourceId();
+            Program existing = existingPrograms.get(programId);
+            if (existing == null) {
+                throw new InvalidRequestException("Program not found: " + programId);
+            }
+            if (!existing.getUser().getId().equals(user.getId())) {
+                throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
+            }
+            if (!existing.getVersion().equals(update.baseVersion())) {
+                conflicts.add(new ResourceVersion(PROGRAM, programId, existing.getVersion()));
+            }
+        }
+
+        // delete
+        List<PushChange> deletes = changes.stream()
+                .map(ParsedChange::pushChange)
+                .filter(pushChange -> pushChange.changeKind() == DELETE)
+                .toList();
+
+        for (PushChange delete : deletes) {
+            UUID programId = delete.resourceId();
+            Program existing = existingPrograms.get(programId);
+            if (existing == null) {
+                throw new InvalidRequestException("Program not found: " + programId);
+            }
+            if (!existing.getUser().getId().equals(user.getId())) {
+                throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
+            }
+            if (!existing.getVersion().equals(delete.baseVersion())) {
+                conflicts.add(new ResourceVersion(PROGRAM, programId, existing.getVersion()));
+            }
+        }
+
+        return conflicts;
+    }
+
+    @Override
+    public SyncChange apply(User user, ParsedChange change) {
+        switch (change) {
+            case Creation creation -> {
+                PushChange pushChange = creation.pushChange();
+                CreationValues parsedValues = creation.parsedValues();
+
+                Program program = programRepository.save(
+                        new Program(
+                                pushChange.resourceId(),
+                                user,
+                                parsedValues.name(),
+                                parsedValues.progressStartedAt()));
+
+                return new SyncChange(
+                        pushChange.resourceType(),
+                        pushChange.resourceId(),
+                        pushChange.changeKind(),
+                        program.getVersion(),
+                        pushChange.values());
+            }
+            case Update update -> {
+                PushChange pushChange = update.pushChange();
+                UpdateValues parsedValues = update.parsedValues();
+
+                Program program = programRepository.findById(pushChange.resourceId())
+                        .orElseThrow(() -> new InvalidRequestException(
+                                "Program not found: " + pushChange.resourceId()));
+
+                if (parsedValues.name() != null) {
+                    program.changeName(parsedValues.name());
+                }
+                if (parsedValues.progressStartedAt() != null) {
+                    program.updateProgressStartedAt(parsedValues.progressStartedAt());
+                }
+                programRepository.flush();
+
+                return new SyncChange(
+                        pushChange.resourceType(),
+                        pushChange.resourceId(),
+                        pushChange.changeKind(),
+                        program.getVersion(),
+                        pushChange.values());
+            }
+            case Deletion deletion -> {
+                PushChange pushChange = deletion.pushChange();
+                programRepository.deleteById(pushChange.resourceId());
+
+                return new SyncChange(
+                        pushChange.resourceType(),
+                        pushChange.resourceId(),
+                        pushChange.changeKind(),
+                        pushChange.baseVersion() + 1,
+                        null);
+            }
+            default -> throw new IllegalArgumentException(
+                    "Not a program change: " + change.pushChange().resourceType());
+        }
+    }
+}

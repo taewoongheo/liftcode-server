@@ -39,20 +39,20 @@ push 는 사용자 행을 잠가 같은 사용자의 push 를 직렬화한다. `
 
 `{"name": "Original"}` 처럼 현재 값과 같은 값을 보내면 Hibernate 가 변경을 감지하지 못해 버전이 오르지 않는다. 그런데 change log 에는 같은 버전의 UPDATE 가 남는다.
 
-### 7. 없는 Program 을 UPDATE 할 때의 응답을 정한다
-
-- [ ] 지금처럼 400 으로 둘지, `CONFLICT` 로 바꿀지 정한다.
-
-Supabase 구현은 "서버에 없음" 을 버전 0 으로 표현했지만, 지금은 0 이 첫 실제 버전이다. `docs/sync-push-program-update.md` 의 Undecided 에도 있다.
-
-### 8. DELETE 를 구현할 때 `parseChanges` 의 `case null, default` 를 바꾼다
-
-- [ ] `SyncService.parseChanges` 의 switch 에서 지원하지 않는 변경을 거부하는 `case null, default` 앞에 DELETE 분기를 추가한다.
-
-`default` 는 DELETE 가 조용히 APPLIED 되지 않도록 막아 둔 것이고, `case null` 은 변경 종류가 없는 요청을 400 으로 거부한다. switch 는 null 이 오면 `default` 로 가지 않고 NPE 를 던지기 때문이다. 이때 switch 를 값을 돌려주는 switch 식으로 바꾸면, 변경 종류가 늘어날 때 컴파일러가 처리하지 않은 종류를 알려준다.
-
-### 9. 클라이언트가 재시작을 Program UPDATE 로 보내게 한다
+### 7. 클라이언트가 재시작을 Program UPDATE 로 보내게 한다
 
 - [ ] 재시작할 때 `progressStartedAt` 만 담은 PROGRAM UPDATE 를 보내도록 클라이언트를 바꾼다.
 
-지금 클라이언트(`../LiftCode/src/domains/program/schedule/restart-program.ts`)는 재시작을 `program_run` CREATE, 이전 run 의 `endedAt` UPDATE, `program_state` UPDATE 세 변경으로 보낸다. 서버에는 `program_runs` 가 없고 `programs.progress_started_at` 하나로 표현한다. 활성 프로그램 지정(`users.program_id`)의 동기화 방식도 따로 정해야 한다.
+지금 클라이언트(`../LiftCode/src/domains/program/schedule/restart-program.ts`)는 재시작을 `program_run` CREATE, 이전 run 의 `endedAt` UPDATE, `program_state` UPDATE 세 변경으로 보낸다. 서버에는 `program_runs` 가 없고 `programs.progress_started_at` 하나로 표현한다. 활성 프로그램 지정(`users.program_id`)의 동기화 방식도 따로 정해야 한다(9번).
+
+### 8. pull 이 DELETE 항목을 돌려주게 한다
+
+- [ ] pull 을 구현할 때 change log 의 DELETE 항목을 다른 변경과 함께 돌려준다.
+
+삭제는 툼스톤 없이 change log 에만 남긴다(`docs/sync-push-program-delete.html`). 다른 기기는 pull 로 DELETE 를 받아 프로그램을 지우고, 보내지 않은 자기 변경을 버린다. 삭제된 프로그램에 대한 push 는 400 이 되고, 다음 sync 의 pull 이 DELETE 를 전달해야 회복된다. 나중에 change log 를 지울 때는 활성 기기가 모두 받은 항목만 지우고, 그보다 뒤처진 기기는 initial sync 로 스냅샷을 다시 받게 한다. Supabase 는 최근 90일 안에 활동한 기기만 기준으로 삼았다.
+
+### 9. 선택된 프로그램을 지울 때 선택을 비운다
+
+- [ ] 프로그램 선택을 동기화할 때, 선택된 프로그램을 지우면 `users.program_id` 를 어떻게 비울지 정한다.
+
+`users.program_id` 는 `ON DELETE` 동작이 없는 FK 라서 선택된 프로그램을 지우면 FK 위반으로 500 이 난다. 지금은 선택을 설정하는 코드가 없어 생기지 않는다. 서비스에서 비우는 방법과 `ON DELETE SET NULL` 이 있다. `ON DELETE SET NULL` 은 DB 가 행을 바꾸므로 User 의 버전이 오르지 않는다. `User.defaultGym` 의 TODO 가 서비스에서 비우기로 한 것도 같은 이유다.

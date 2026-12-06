@@ -1,6 +1,6 @@
 # Sync push: update a program
 
-**Status.** Describes the basic update that the tests in `SyncPushProgramUpdateTest` cover. Items under [Undecided](#undecided) are open questions.
+**Status.** Describes the update that the tests in `SyncPushProgramUpdateTest` and `SyncPushProgramUpdateValidationTest` cover.
 
 ## Request
 
@@ -60,7 +60,7 @@ A key that is absent leaves the field unchanged. The server rejects the request 
 ## Server processing
 
 1. If the operation ID was already applied, return the stored result. This works as it does for creates.
-2. Reject the request with 400 if `baseVersion` is missing, the operation changes the same program more than once, the program does not exist, or it belongs to another user.
+2. Reject the request with 400 if `baseVersion` is missing, the operation changes the same program more than once, the program does not exist, or it belongs to another user. A program that another device deleted does not exist either (see [Missing program](#missing-program)).
 3. If `baseVersion` differs from the program's current version, apply nothing and respond with `CONFLICT` (see [Conflict](#conflict)).
 4. Otherwise, apply each field in `values`. The program's version increases by 1 only when a stored field changes. An update whose values equal the stored values is still `APPLIED` and recorded in the change log, with the version unchanged (see item 6 in `todo.md`).
 5. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and `values` as the client sent them.
@@ -133,6 +133,8 @@ PostgreSQL stores `changes` as `jsonb`, so the key order in the database can dif
 - When program items change, the client adds `itemList` and `removedItemIds` to the program's values. The server syncs each program item as its own `PROGRAM_ITEM` resource instead.
 - The client syncs a restart as a new `program_run` and a `program_state` update. The server represents it as a program update of `progressStartedAt`.
 
-## Undecided
+## Missing program
 
-- **Missing resource.** The server rejects it with 400 for now. Should it be a `CONFLICT` instead? The Supabase implementation used version 0 for "not on the server", but 0 is now the first real version.
+The server rejects an update of a missing program with 400 `Program not found`, whether the program never existed or another device deleted it. The server keeps no record of deleted rows apart from the change log, so it does not tell the two apart. A device learns about a delete from pull, which returns the `DELETE` entry in the change log (see `sync-push-program-delete.html`).
+
+The Supabase implementation returned `CONFLICT` with version 0 for "not on the server", but 0 is now the first real version.

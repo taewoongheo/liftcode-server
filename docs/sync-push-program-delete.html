@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sync push spec: delete a program</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d1f23; --muted: #5d6470; --line: #e3e6ea;
+    --code-bg: #f5f6f8; --accent: #2f6fde; --ok: #1f8a4c; --warn: #b26a00; --bad: #c2362f;
+    --chip-bg: #eef3fc; --decide-bg: #fdf3e3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17191c; --fg: #e6e8eb; --muted: #9aa1ab; --line: #2d3137;
+      --code-bg: #1f2226; --accent: #7aa7ff; --ok: #5cc98a; --warn: #f0b354; --bad: #ff7b72;
+      --chip-bg: #222a38; --decide-bg: #33291a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 48px 24px 96px; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 8px; }
+  h2 { font-size: 19px; margin: 48px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p, li { color: var(--fg); }
+  .lede { color: var(--muted); margin: 0 0 24px; }
+  code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; margin: 12px 0; }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td code { white-space: nowrap; }
+  .chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--chip-bg); color: var(--accent); }
+  .chip.decide { background: var(--decide-bg); color: var(--warn); }
+  .note { border-left: 3px solid var(--accent); padding: 8px 14px; margin: 16px 0; background: var(--code-bg); border-radius: 0 6px 6px 0; }
+  .note.warn { border-color: var(--warn); }
+  .note p { margin: 4px 0; }
+  ol.steps > li { margin-bottom: 10px; }
+  .muted { color: var(--muted); }
+  nav ol { columns: 2; padding-left: 20px; margin: 0; }
+  nav { margin: 0 0 8px; font-size: 14px; }
+  nav a { color: var(--accent); text-decoration: none; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .bad { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Sync push spec: delete a program</h1>
+<p class="lede">How the client asks the server to delete one <code>PROGRAM</code>, what the server does with the request, and what it returns. The server deletes the row and records the delete in the change log at the next version. There is no separate tombstone table: other devices learn about the delete from the change log when they pull. Other checks follow the update rules. Clearing the user's selected program is left for later (<a href="#selection">section 10</a>).</p>
+
+<nav>
+  <ol>
+    <li><a href="#scope">Scope</a></li>
+    <li><a href="#request">Request</a></li>
+    <li><a href="#propagation">How other devices learn about a delete</a></li>
+    <li><a href="#processing">Server processing</a></li>
+    <li><a href="#response">Response</a></li>
+    <li><a href="#errors">Errors</a></li>
+    <li><a href="#log">What the change log stores</a></li>
+    <li><a href="#related">What happens to related rows</a></li>
+    <li><a href="#client-diff">Differences from the current client</a></li>
+    <li><a href="#selection">Later: the selected program</a></li>
+    <li><a href="#code">Code to change</a></li>
+    <li><a href="#tests">Tests to write</a></li>
+  </ol>
+</nav>
+
+<h2 id="scope">1. Scope</h2>
+<table>
+  <tr><th>Covered</th><th>Not covered yet</th></tr>
+  <tr>
+    <td>
+      <code>PROGRAM</code> delete<br>
+      Recording the delete in the change log
+    </td>
+    <td>
+      <code>WORKOUT</code> and <code>PROGRAM_ITEM</code> deletes<br>
+      Pull, which returns the delete to other devices<br>
+      Pruning the change log<br>
+      Clearing the user's selected program (<code>users.program_id</code>)
+    </td>
+  </tr>
+</table>
+
+<h2 id="request">2. Request</h2>
+<p>Deletes use the same endpoint and request shape as creates and updates: <code>POST /sync/{userId}</code>.</p>
+<pre><code>{
+  "deviceId": "2423f517-3d19-4846-9579-db7279d4c9d7",
+  "operations": [
+    {
+      "operationId": "0b6f2c1e-8d4a-4f3b-9e7c-5a1d2b3c4e5f",
+      "occurredAt": "2026-12-06T10:00:00Z",
+      "changes": [
+        {
+          "resourceType": "PROGRAM",
+          "resourceId": "63ff8b05-3299-48ef-9842-aa7e4a7c4693",
+          "changeKind": "DELETE",
+          "baseVersion": 2
+        }
+      ]
+    }
+  ]
+}</code></pre>
+
+<table>
+  <tr><th>Field</th><th>Value for a delete</th></tr>
+  <tr><td><code>resourceType</code></td><td><code>PROGRAM</code></td></tr>
+  <tr><td><code>resourceId</code></td><td>The ID of a program the user owns</td></tr>
+  <tr><td><code>changeKind</code></td><td><code>DELETE</code></td></tr>
+  <tr><td><code>baseVersion</code></td><td>Required. The program's server version that the client last received.</td></tr>
+  <tr><td><code>values</code></td><td>Absent or <code>null</code>. The client never sends values with a delete, so the server rejects any with 400, as it rejects a create that carries a <code>baseVersion</code>.</td></tr>
+</table>
+
+<h2 id="propagation">3. How other devices learn about a delete</h2>
+<p>The delete is one more entry in <code>sync_change_log</code>, next to creates and updates. Push and pull are separate requests:</p>
+<table>
+  <tr><th>Request</th><th>Role in a delete</th></tr>
+  <tr><td><strong>Push</strong></td><td>Applies the delete and returns <code>APPLIED</code>, <code>CONFLICT</code>, or 400 as for other changes. It never reports that a program was deleted by someone else.</td></tr>
+  <tr><td><strong>Pull</strong> (not built yet)</td><td>Returns the change log entries after the device's last sequence. The <code>DELETE</code> entry is among them, so the device removes the program and drops its own unsent changes to it.</td></tr>
+</table>
+
+<h3>Example</h3>
+<ol class="steps">
+  <li>Device A deletes program P. The change log gets <code>sequence 57: PROGRAM P DELETE version 3</code>.</li>
+  <li>Device B still has an unsent rename of P with <code>baseVersion: 2</code>.</li>
+  <li>B starts a sync. The client always pulls first, and receives sequence 57.</li>
+  <li>B removes P locally and drops the rename.</li>
+  <li>B pushes. Nothing for P is left, so there is no conflict.</li>
+</ol>
+<p>If A's delete lands between B's pull and B's push, B's push names a program with no row. The server rejects the request with 400 <code>Program not found</code>, and the whole request rolls back, including B's other operations in it. The next sync pulls sequence 57 first, drops the rename, and pushes the rest again. Nothing is lost, but that one sync fails.</p>
+
+<h3>Why there is no tombstone table</h3>
+<p>Supabase kept deleted resources in <code>sync_tombstones</code> for two reasons that do not apply here yet:</p>
+<ul>
+  <li>Its pull returned the current state of each changed resource, and a deleted row has none. Here pull can read the <code>DELETE</code> entry from the change log.</li>
+  <li>It pruned the change log once devices acknowledged it. This server does not prune yet.</li>
+</ul>
+<p>A separate status such as <code>DELETE_CONFLICT</code> was considered and dropped. Pull already tells the device about the delete, and the server would need to look the delete up at push time, which brings back the lookup or table this design avoids.</p>
+
+<div class="note warn">
+  <p><strong>This design holds while:</strong></p>
+  <p>1. Pull returns <code>DELETE</code> entries. Without them, a device that gets the 400 above fails on every sync.</p>
+  <p>2. Pruning, when it is added, removes only entries every active device has pulled, and sends a device whose last sequence is older than the pruned range back to a full snapshot. The client already handles an "initial sync required" error that way.</p>
+</div>
+
+<h3>Version</h3>
+<p>The delete is recorded at the program's version + 1, as in Supabase. Every applied change raises the version, so each entry for a resource has its own version. Hibernate does not raise the version of a row it deletes, so compute it from <code>baseVersion</code>, which the conflict check has confirmed equals the stored version.</p>
+
+<h2 id="processing">4. Server processing</h2>
+<p>The whole request runs in one transaction, after the per-user lock, as creates and updates do.</p>
+<ol class="steps">
+  <li><strong>Already applied?</strong> If the operation ID is in the change log, return the stored result.</li>
+  <li><strong>Validate the change before any lookup.</strong> Reject with 400 a missing <code>baseVersion</code>, non-null <code>values</code>, and an operation that names the program more than once.</li>
+  <li><strong>Check the stored program</strong> with the existing query, the same way as an update.
+    <ul>
+      <li>No row: 400 <code>Program not found</code>. This covers a program that never existed and one already deleted.</li>
+      <li>Row belongs to another user: 400.</li>
+      <li><code>baseVersion</code> differs from its version: <code>CONFLICT</code> with that version. Apply nothing in the operation and stop, as today.</li>
+    </ul>
+  </li>
+  <li><strong>Release the user's selection</strong> if it is this program. Not done yet (<a href="#selection">section 10</a>).</li>
+  <li><strong>Delete the program row.</strong></li>
+  <li><strong>Write the change log</strong> with a <code>DELETE</code> at <code>baseVersion</code> + 1 and no values.</li>
+  <li>Return an <code>APPLIED</code> result.</li>
+</ol>
+
+<h2 id="response">5. Response</h2>
+<h3>Applied</h3>
+<p>The program was at version 2. The delete is recorded at version 3.</p>
+<pre><code>{
+  "results": [
+    {
+      "operationId": "0b6f2c1e-8d4a-4f3b-9e7c-5a1d2b3c4e5f",
+      "status": "APPLIED",
+      "sequence": 57,
+      "resources": [
+        { "resourceType": "PROGRAM", "resourceId": "63ff8b05-3299-48ef-9842-aa7e4a7c4693", "version": 3 }
+      ]
+    }
+  ]
+}</code></pre>
+
+<h3>Conflict: the program changed</h3>
+<p>Another device renamed the program to version 3, and this client sent <code>baseVersion: 2</code>. The user deleted a program they last saw at version 2, and version 3 may hold a change they never saw.</p>
+<pre><code>{
+  "results": [
+    {
+      "operationId": "0b6f2c1e-8d4a-4f3b-9e7c-5a1d2b3c4e5f",
+      "status": "CONFLICT",
+      "sequence": null,
+      "resources": [
+        { "resourceType": "PROGRAM", "resourceId": "63ff8b05-3299-48ef-9842-aa7e4a7c4693", "version": 3 }
+      ]
+    }
+  ]
+}</code></pre>
+
+<h3>The program is already deleted</h3>
+<p>400 <code>Program not found</code>, the same as a program that never existed (<a href="#propagation">section 3</a>).</p>
+
+<h2 id="errors">6. Errors</h2>
+<p>All return 400 with <code>{"code": "INVALID_REQUEST", "message": ..., "timestamp": ...}</code> and apply nothing.</p>
+<table>
+  <tr><th>Case</th><th>Message</th></tr>
+  <tr><td><code>baseVersion</code> missing</td><td>New. Follow <code>An update must have a base version: PROGRAM &lt;id&gt;</code>, for example <code>A delete must have a base version: PROGRAM &lt;id&gt;</code>.</td></tr>
+  <tr><td><code>values</code> present</td><td>New. For example <code>A delete must not have values: PROGRAM &lt;id&gt;</code>.</td></tr>
+  <tr><td>Same program twice in the operation</td><td><code>Duplicate resource in operation: PROGRAM &lt;id&gt;</code> (exists)</td></tr>
+  <tr><td>Another user's program</td><td><code>Resource belongs to another user: PROGRAM &lt;id&gt;</code> (exists)</td></tr>
+  <tr><td>Program never existed or already deleted</td><td><code>Program not found: &lt;id&gt;</code> (exists)</td></tr>
+</table>
+
+<h2 id="log">7. What the change log stores</h2>
+<pre><code>[
+  {
+    "resourceType": "PROGRAM",
+    "resourceId": "63ff8b05-3299-48ef-9842-aa7e4a7c4693",
+    "changeKind": "DELETE",
+    "version": 3,
+    "values": null
+  }
+]</code></pre>
+<p><code>SyncChange</code> already allows this. Its constructor requires <code>values</code> to be null for a <code>DELETE</code> and non-null otherwise.</p>
+
+<h2 id="related">8. What happens to related rows</h2>
+<p>Checked against the development database's foreign keys on 2026-12-06.</p>
+<table>
+  <tr><th>Table</th><th>Link to <code>programs</code></th><th>On delete today</th><th>What to do</th></tr>
+  <tr>
+    <td><code>training_logs</code></td>
+    <td><code>program_id</code> is a plain column with no foreign key. The log also keeps the program name and item position as snapshots.</td>
+    <td>Nothing happens.</td>
+    <td>Keep the logs. The history stays readable after the program is gone. Supabase dropped its foreign keys from completions to programs for the same reason.</td>
+  </tr>
+  <tr>
+    <td><code>users</code></td>
+    <td><code>program_id</code> foreign key, no <code>ON DELETE</code> action</td>
+    <td><span class="bad">The delete fails</span> with a foreign key violation (500) if this is the user's selected program.</td>
+    <td>Later. No code sets the selection yet (<a href="#selection">section 10</a>).</td>
+  </tr>
+  <tr>
+    <td><code>program_items</code></td>
+    <td><code>program_id</code> foreign key, no <code>ON DELETE</code> action</td>
+    <td>Would fail the same way. Sync cannot create program items yet, so none exist for synced programs.</td>
+    <td>Decide when <code>PROGRAM_ITEM</code> sync is added. Supabase cascaded the delete to items.</td>
+  </tr>
+  <tr>
+    <td><code>sync_change_log</code></td>
+    <td>Resource IDs inside the <code>changes</code> JSON, no foreign key</td>
+    <td>Nothing happens.</td>
+    <td>Keep the earlier entries.</td>
+  </tr>
+</table>
+
+<h2 id="client-diff">9. Differences from the current client</h2>
+<p>The client deletes a program in <code>../LiftCode/src/domains/program/management/delete-program.ts</code>. It sends one operation with these changes:</p>
+<table>
+  <tr><th>Change</th><th>When</th><th>On this server</th></tr>
+  <tr><td><code>program_state</code> update <code>{activeProgramRunId: null}</code></td><td>The program's open run is the active one</td><td>No such resource. The selection lives in <code>users.program_id</code> (<a href="#selection">section 10</a>).</td></tr>
+  <tr><td><code>program_run</code> update <code>{endedAt}</code></td><td>The program has an open run</td><td>No such resource. Progress lives in <code>programs.progress_started_at</code>, which goes away with the program.</td></tr>
+  <tr><td><code>program</code> delete</td><td>Always</td><td>This spec.</td></tr>
+  <tr><td><code>workout</code> delete, one per program item</td><td>The program has items</td><td>Not supported yet.</td></tr>
+</table>
+<p>The server rejects a whole operation that contains an unsupported change, so the client's delete is rejected whenever it carries more than the program delete. The client also sends lowercase values such as <code>program</code> and <code>delete</code>.</p>
+<p>Two client paths expect the Supabase behavior:</p>
+<ul>
+  <li><code>push/redundant-delete.ts</code> treats a <code>CONFLICT</code> at <code>baseVersion + 1</code> as an already-applied delete. This server returns 400 in that case, so the path is not used. Pull resolves it on the next sync instead.</li>
+  <li><code>conflict/resolve-pull-conflicts.ts</code> learns about a delete from a resource state with <code>deletedAt</code> in the pull response. When pull is built, it can build that state from the <code>DELETE</code> entry, or the client can read the entry directly.</li>
+</ul>
+
+<h2 id="selection">10. Later: the selected program</h2>
+<p>In Supabase the selection was <code>program_state.active_program_run_id</code>, and the client cleared it with its own change in the delete operation. This server keeps it in <code>users.program_id</code>, a foreign key to <code>programs</code> with no <code>ON DELETE</code> action, and the client cannot send a change for it. So the server has to clear it, or the delete fails.</p>
+<p>No code sets <code>users.program_id</code> yet, so the failure cannot happen today. Decide this when program selection is synced (todo item 9).</p>
+<table>
+  <tr><th>Option</th><th>Effect</th></tr>
+  <tr>
+    <td><strong>A. Clear it in the service</strong></td>
+    <td>Add a method on <code>User</code> that clears the selection, and call it before deleting. The rule is visible in the sync code. Every future path that deletes a program must remember it.</td>
+  </tr>
+  <tr>
+    <td><strong>B. <code>ON DELETE SET NULL</code> on the foreign key</strong></td>
+    <td>
+      Add <code>@OnDelete(action = OnDeleteAction.SET_NULL)</code> to <code>User.program</code>, as <code>User.defaultGym</code> already has. The database clears it on every delete.<br>
+      <code>ddl-auto=update</code> does not change an existing foreign key, so the development database needs the constraint recreated by hand, or the schema rebuilt once.<br>
+      The database changes the user row without raising the user's version. <code>User.defaultGym</code> has a TODO to clear it in the service for this reason.<br>
+      The <code>User</code> loaded for the lock still points at the deleted program in memory. This is harmless while push never modifies the user.
+    </td>
+  </tr>
+</table>
+<p class="muted">Rejecting the delete while the program is selected is also possible, but the client allows that delete.</p>
+
+<h2 id="code">11. Code to change</h2>
+<table>
+  <tr><th>Where</th><th>Change</th></tr>
+  <tr><td><code>SyncService.parseChanges</code></td><td>Add <code>case DELETE</code> before <code>case null, default</code>. Require <code>baseVersion</code>, reject <code>values</code>, and add a new parsed change.</td></tr>
+  <tr><td><code>SyncService.ParsedChange</code></td><td>Add a record such as <code>ProgramDeletion(PushChange pushChange)</code> to <code>permits</code>. The switch in <code>apply</code> matches on the sealed type, so the compiler reports it as incomplete until it handles the new record.</td></tr>
+  <tr><td><code>SyncService.findConflicts</code></td><td>Check <code>DELETE</code> the same way as <code>UPDATE</code>: missing, another user's, then version.</td></tr>
+  <tr><td><code>SyncService.apply</code></td><td>Handle the deletion: delete the program and record <code>new SyncChange(PROGRAM, id, DELETE, baseVersion + 1, null)</code>.</td></tr>
+  <tr><td><code>docs/sync-push-program-update.md</code>, <code>todo.md</code></td><td>Note that an update of a deleted program returns 400 <code>Program not found</code>. Remove the todo items for the missing-program response and the DELETE branch, and add items for pull and the selected program.</td></tr>
+</table>
+
+<h2 id="tests">12. Tests to write</h2>
+<table>
+  <tr><th>Case</th><th>Expected</th></tr>
+  <tr><td>Delete with the current version</td><td><code>APPLIED</code> at version + 1. The program row is gone. The change log holds a <code>DELETE</code> with null values at that version.</td></tr>
+  <tr><td>Delete with a stale <code>baseVersion</code></td><td><code>CONFLICT</code> with the current version. The program stays and nothing is logged.</td></tr>
+  <tr><td>Missing <code>baseVersion</code>, or values present</td><td>400. Nothing applied.</td></tr>
+  <tr><td>Another user's program</td><td>400. The program stays.</td></tr>
+  <tr><td>Program that never existed</td><td>400.</td></tr>
+  <tr><td>Resend the same operation</td><td>The first result again. One change log entry.</td></tr>
+  <tr><td>Delete again in a new operation</td><td>400 <code>Program not found</code>.</td></tr>
+  <tr><td>Update the deleted program</td><td>400 <code>Program not found</code>.</td></tr>
+  <tr><td>Delete the user's selected program</td><td>Later (<a href="#selection">section 10</a>).</td></tr>
+  <tr><td>Training log that refers to the program</td><td>The log and its snapshots remain. Not written yet.</td></tr>
+</table>
+
+</main>
+</body>
+</html>
