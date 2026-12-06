@@ -44,7 +44,8 @@ Updates use the same endpoint and request shape as creates: `POST /sync/{userId}
 
 A key that is absent leaves the field unchanged. The server rejects the request with 400 when:
 
-- a key is sent as `null`. Neither field can be cleared.
+- a key is sent as `null`, or as a value that reads as `null`, such as `""` for `progressStartedAt`. Neither field can be cleared.
+- `name` is empty or longer than 50 characters after removing surrounding spaces. Creates are checked the same way.
 - `values` is empty (`{}`) or missing.
 - a key is not in the table above, or its value has the wrong type. Creates are rejected the same way.
 
@@ -59,9 +60,9 @@ A key that is absent leaves the field unchanged. The server rejects the request 
 ## Server processing
 
 1. If the operation ID was already applied, return the stored result. This works as it does for creates.
-2. Reject the request with 400 if `baseVersion` is missing, the program does not exist, or it belongs to another user.
+2. Reject the request with 400 if `baseVersion` is missing, the operation changes the same program more than once, the program does not exist, or it belongs to another user.
 3. If `baseVersion` differs from the program's current version, apply nothing and respond with `CONFLICT` (see [Conflict](#conflict)).
-4. Otherwise, apply each field in `values`. The program's version increases by 1 only when a stored field changes. An update whose values equal the stored values is still `APPLIED` and recorded in the change log, with the version unchanged (see item 8 in `todo.md`).
+4. Otherwise, apply each field in `values`. The program's version increases by 1 only when a stored field changes. An update whose values equal the stored values is still `APPLIED` and recorded in the change log, with the version unchanged (see item 6 in `todo.md`).
 5. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and `values` as the client sent them.
 
 ## Response
@@ -135,4 +136,3 @@ PostgreSQL stores `changes` as `jsonb`, so the key order in the database can dif
 ## Undecided
 
 - **Missing resource.** The server rejects it with 400 for now. Should it be a `CONFLICT` instead? The Supabase implementation used version 0 for "not on the server", but 0 is now the first real version.
-- **Create and update of the same program in one operation.** See item 2 in `todo.md`.
