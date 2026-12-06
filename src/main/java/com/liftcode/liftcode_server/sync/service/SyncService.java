@@ -17,18 +17,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
-import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.*;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.dto.PushStatus.APPLIED;
 import static com.liftcode.liftcode_server.sync.dto.PushStatus.CONFLICT;
@@ -44,7 +37,7 @@ public class SyncService {
     private final ProgramRepository programRepository;
     private final SyncValuesReader valuesReader;
 
-    public sealed interface ParsedChange permits ProgramCreation, ProgramUpdate {
+    public sealed interface ParsedChange permits ProgramCreation, ProgramUpdate, ProgramDelete {
         PushChange pushChange();
     }
 
@@ -58,6 +51,8 @@ public class SyncService {
             ProgramUpdateValues parsedValues) implements ParsedChange {}
     private record ProgramUpdateValues(@Nullable String name, @Nullable Instant progressStartedAt) {}
 
+    private record ProgramDelete(
+            PushChange pushChange) implements ParsedChange {}
 
     @Transactional
     public PushResponse push(UUID userId, PushRequest request) {
@@ -126,6 +121,17 @@ public class SyncService {
                             requireValidProgramName(parsedValues.name());
                         }
                         changes.add(new ProgramUpdate(pushChange, parsedValues));
+                    }
+                    case DELETE -> {
+                        if (pushChange.baseVersion() == null) {
+                            throw new InvalidRequestException(
+                                    "A delete must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                        }
+                        if (pushChange.values() != null) {
+                            throw new InvalidRequestException(
+                                    "A delete must not have values: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                        }
+                        changes.add(new ProgramDelete(pushChange));
                     }
                     case null, default -> throw new InvalidRequestException(
                             "Unsupported change: " + pushChange.resourceType() + " " + pushChange.changeKind());
@@ -203,6 +209,26 @@ public class SyncService {
             }
         }
 
+        // delete
+        List<PushChange> deletes = changes.stream()
+                .map(ParsedChange::pushChange)
+                .filter(pushChange -> pushChange.changeKind() == DELETE)
+                .toList();
+
+        for (PushChange delete : deletes) {
+            UUID programId = delete.resourceId();
+            Program existing = existingPrograms.get(programId);
+            if (existing == null) {
+                throw new InvalidRequestException("Program not found: " + programId);
+            }
+            if (!existing.getUser().getId().equals(user.getId())) {
+                throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
+            }
+            if (!existing.getVersion().equals(delete.baseVersion())) {
+                conflicts.add(new ResourceVersion(PROGRAM, programId, existing.getVersion()));
+            }
+        }
+
         return conflicts;
     }
 
@@ -253,6 +279,18 @@ public class SyncService {
                             pushChange.changeKind(),
                             program.getVersion(),
                             pushChange.values()
+                    ));
+                }
+                case ProgramDelete delete -> {
+                    PushChange pushChange = delete.pushChange();
+                    programRepository.deleteById(pushChange.resourceId());
+
+                    syncChanges.add(new SyncChange(
+                            pushChange.resourceType(),
+                            pushChange.resourceId(),
+                            pushChange.changeKind(),
+                            pushChange.baseVersion() + 1,
+                            null
                     ));
                 }
             }

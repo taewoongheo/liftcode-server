@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
-import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,19 +47,6 @@ class SyncPushOperationTest extends SyncPushTestSupport {
                 .hasMessageContaining("WORKOUT");
 
         assertThat(programRepository.findById(program.resourceId())).isEmpty();
-        assertThat(changeLogCount(user)).isZero();
-    }
-
-    @Test
-    @DisplayName("지원하지 않는 변경 종류만 있어도 APPLIED 로 응답하지 않고 거부한다")
-    void rejectUnsupportedChangeKind() {
-        User user = newUser();
-        PushChange delete = new PushChange(PROGRAM, UUID.randomUUID(), DELETE, 0, null);
-
-        assertThatThrownBy(() -> push(user, delete))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("DELETE");
-
         assertThat(changeLogCount(user)).isZero();
     }
 

@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 
@@ -89,6 +90,10 @@ abstract class SyncPushTestSupport {
 
     protected static PushChange programUpdate(UUID programId, int baseVersion, Map<String, Object> values) {
         return new PushChange(PROGRAM, programId, UPDATE, baseVersion, values);
+    }
+
+    protected static PushChange programDelete(UUID programId, int baseVersion) {
+        return new PushChange(PROGRAM, programId, DELETE, baseVersion, null);
     }
 
     protected static Map<String, Object> programValues(String name) {

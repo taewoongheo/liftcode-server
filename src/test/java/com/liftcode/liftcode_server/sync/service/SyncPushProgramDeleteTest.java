@@ -1,0 +1,126 @@
+package com.liftcode.liftcode_server.sync.service;
+
+import com.liftcode.liftcode_server.exception.InvalidRequestException;
+import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
+import com.liftcode.liftcode_server.sync.dto.PushRequest;
+import com.liftcode.liftcode_server.sync.dto.PushResponse;
+import com.liftcode.liftcode_server.sync.dto.PushResult;
+import com.liftcode.liftcode_server.sync.dto.ResourceVersion;
+import com.liftcode.liftcode_server.user.domain.User;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
+import static com.liftcode.liftcode_server.sync.dto.PushStatus.APPLIED;
+import static com.liftcode.liftcode_server.sync.dto.PushStatus.CONFLICT;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@DisplayName("Program 삭제 push")
+class SyncPushProgramDeleteTest extends SyncPushTestSupport {
+
+    @Test
+    @DisplayName("반영되면 Program 을 지우고 APPLIED 결과에 다음 버전을 담아 응답한다")
+    void deleteProgramAndReturnNextVersion() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+
+        PushResponse response = push(user, programDelete(programId, 0));
+        flushAndClear();
+
+        PushResult result = response.results().get(0);
+        assertThat(result.status()).isEqualTo(APPLIED);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(PROGRAM, programId, 1));
+        assertThat(programRepository.findById(programId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("change log 에 값 없이 DELETE 를 다음 버전으로 기록한다")
+    void logDeleteWithoutValues() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+
+        PushResponse response = push(user, programDelete(programId, 0));
+        flushAndClear();
+
+        assertThat(loggedChanges(response))
+                .containsExactly(new SyncChange(PROGRAM, programId, DELETE, 1, null));
+    }
+
+    @Test
+    @DisplayName("baseVersion 이 현재 버전과 다르면 CONFLICT 로 응답하고 Program 을 지우지 않는다")
+    void conflictWhenBaseVersionIsStale() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        push(user, programUpdate(programId, 0, Map.of("name", "Renamed")));
+        flushAndClear();
+
+        PushResponse response = push(user, programDelete(programId, 0));
+        flushAndClear();
+
+        PushResult result = response.results().get(0);
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(PROGRAM, programId, 1));
+        assertThat(findProgram(programId).getName()).isEqualTo("Renamed");
+        assertThat(changeLogCount(user)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("다른 사용자의 Program 은 지우지 않고 요청을 거부한다")
+    void rejectDeletingResourceOwnedByAnotherUser() {
+        User owner = newUser();
+        User other = newUser();
+        UUID programId = givenProgram(owner, "Owner's");
+
+        assertThatThrownBy(() -> push(other, programDelete(programId, 0)))
+                .isInstanceOf(InvalidRequestException.class);
+
+        assertThat(programRepository.findById(programId)).isPresent();
+    }
+
+    @Test
+    @DisplayName("같은 삭제 operation 을 다시 보내면 처음과 같은 결과를 돌려주고 한 번만 기록한다")
+    void applyRetriedDeleteOnce() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        PushRequest request = pushRequest(programDelete(programId, 0));
+
+        PushResponse first = syncService.push(user.getId(), request);
+        flushAndClear();
+        PushResponse retry = syncService.push(user.getId(), request);
+        flushAndClear();
+
+        assertThat(retry.results()).isEqualTo(first.results());
+        assertThat(changeLogCount(user)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("이미 삭제된 Program 을 새 operation 으로 다시 지우면 요청을 거부한다")
+    void rejectDeletingDeletedProgram() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        push(user, programDelete(programId, 0));
+        flushAndClear();
+
+        assertThatThrownBy(() -> push(user, programDelete(programId, 1)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("Program not found");
+    }
+
+    @Test
+    @DisplayName("이미 삭제된 Program 을 수정하면 요청을 거부한다")
+    void rejectUpdatingDeletedProgram() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        push(user, programDelete(programId, 0));
+        flushAndClear();
+
+        assertThatThrownBy(() -> push(user, programUpdate(programId, 1, Map.of("name", "Renamed"))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("Program not found");
+    }
+}
