@@ -9,6 +9,7 @@ import com.liftcode.liftcode_server.sync.dto.*;
 import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
+import jakarta.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -39,6 +40,21 @@ public class SyncService {
     private final ProgramRepository programRepository;
     private final SyncValuesReader valuesReader;
 
+    public sealed interface ParsedChange permits ProgramCreation, ProgramUpdate {
+        PushChange pushChange();
+    }
+
+    private record ProgramCreation(
+            PushChange pushChange,
+            ProgramCreationValues parsedValues) implements ParsedChange {}
+    public record ProgramCreationValues(String name, Instant progressStartedAt) {}
+
+    private record ProgramUpdate(
+            PushChange pushChange,
+            ProgramUpdateValues parsedValues) implements ParsedChange {}
+    private record ProgramUpdateValues(@Nullable String name, @Nullable Instant progressStartedAt) {}
+
+
     @Transactional
     public PushResponse push(UUID userId, PushRequest request) {
 
@@ -58,14 +74,14 @@ public class SyncService {
                 continue;
             }
 
-            List<ProgramCreation> creations = readCreations(operation);
+            List<ParsedChange> changes = parseChanges(operation);
 
-            List<ResourceVersion> conflicts = findConflicts(user, creations);
+            List<ResourceVersion> conflicts = findConflicts(user, changes);
             if (!conflicts.isEmpty()) {
                 results.add(new PushResult(operation.operationId(), CONFLICT, null, conflicts));
                 break;
             }
-            results.add(apply(user, request.deviceId(), operation, creations));
+            results.add(apply(user, request.deviceId(), operation, changes));
         }
 
         return new PushResponse(results);
@@ -74,29 +90,42 @@ public class SyncService {
     /**
      * Validates each change in the operation and reads its values into a typed record.
      */
-    private List<ProgramCreation> readCreations(PushOperation operation) {
-        List<ProgramCreation> creations = new ArrayList<>();
+    private List<ParsedChange> parseChanges(PushOperation operation) {
+        List<ParsedChange> changes = new ArrayList<>();
 
-        for (PushChange change : operation.changes()) {
-            if (change.resourceType() == PROGRAM && change.changeKind() == CREATE) {
-                if (change.baseVersion() != null) {
-                    throw new InvalidRequestException(
-                            "A create must not have a base version: " + change.resourceType() + " " + change.resourceId());
+        for (PushChange pushChange : operation.changes()) {
+            if (pushChange.resourceType() == PROGRAM) {
+                switch (pushChange.changeKind()) {
+                    case CREATE -> {
+                        if (pushChange.baseVersion() != null) {
+                            throw new InvalidRequestException(
+                                    "A create must not have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                        }
+                        ProgramCreationValues parsedValues = valuesReader.read(pushChange.values(), ProgramCreationValues.class);
+                        changes.add(new ProgramCreation(pushChange, parsedValues));
+                    }
+                    case UPDATE -> {
+                        if (pushChange.baseVersion() == null) {
+                            throw new InvalidRequestException(
+                                    "A update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                        }
+                        ProgramUpdateValues parsedValues = valuesReader.read(pushChange.values(), ProgramUpdateValues.class);
+                        changes.add(new ProgramUpdate(pushChange, parsedValues));
+                    }
                 }
-                ProgramValues values = valuesReader.read(change.values(), ProgramValues.class);
-                creations.add(new ProgramCreation(change, values));
             } else {
                 throw new InvalidRequestException(
-                        "Unsupported change: " + change.resourceType() + " " + change.changeKind());
+                        "Unsupported pushChange: " + pushChange.resourceType() + " " + pushChange.changeKind());
             }
         }
 
-        return creations;
+        return changes;
     }
 
-    private List<ResourceVersion> findConflicts(User user, List<ProgramCreation> creations) {
-        List<UUID> createdProgramIds = creations.stream()
-                .map(creation -> creation.change().resourceId())
+    private List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
+        List<UUID> createdProgramIds = changes.stream()
+                .filter(change -> change.pushChange().changeKind() == CREATE)
+                .map(change -> change.pushChange().resourceId())
                 .toList();
 
         Map<UUID, Program> existingPrograms = programRepository.findAllById(createdProgramIds).stream()
@@ -118,27 +147,57 @@ public class SyncService {
         return conflicts;
     }
 
-    private PushResult apply(User user, UUID deviceId, PushOperation operation, List<ProgramCreation> creations) {
+    // create 이름 바꿔야됨
+    private PushResult apply(User user, UUID deviceId, PushOperation operation, List<ParsedChange> changes) {
         List<SyncChange> syncChanges = new ArrayList<>();
 
-        for (ProgramCreation creation : creations) {
-            PushChange change = creation.change();
-            ProgramValues values = creation.values();
+        for (ParsedChange change : changes) {
 
-            Program program = programRepository.save(
-                    new Program(
-                            change.resourceId(),
-                            user,
-                            values.name(),
-                            values.progressStartedAt()));
+            switch (change) {
+                case ProgramCreation creation -> {
+                    PushChange pushChange = creation.pushChange();
+                    ProgramCreationValues parsedValues = creation.parsedValues();
 
-            syncChanges.add(new SyncChange(
-                    change.resourceType(),
-                    change.resourceId(),
-                    change.changeKind(),
-                    program.getVersion(),
-                    change.values()
-            ));
+                    Program program = programRepository.save(
+                            new Program(
+                                    pushChange.resourceId(),
+                                    user,
+                                    parsedValues.name(),
+                                    parsedValues.progressStartedAt()));
+
+                    syncChanges.add(new SyncChange(
+                            pushChange.resourceType(),
+                            pushChange.resourceId(),
+                            pushChange.changeKind(),
+                            program.getVersion(),
+                            pushChange.values()
+                    ));
+                }
+                case ProgramUpdate update -> {
+                    PushChange pushChange = update.pushChange();
+                    ProgramUpdateValues parsedValues = update.parsedValues();
+
+                    Program program = programRepository.findById(pushChange.resourceId())
+                            .orElseThrow(() -> new InvalidRequestException(
+                                    "Program not found: " + pushChange.resourceId()));
+
+                    if (parsedValues.name != null) {
+                        program.changeName(parsedValues.name);
+                    }
+                    if (parsedValues.progressStartedAt != null) {
+                        program.updateProgressStartedAt(parsedValues.progressStartedAt);
+                    }
+                    programRepository.flush();
+
+                    syncChanges.add(new SyncChange(
+                            pushChange.resourceType(),
+                            pushChange.resourceId(),
+                            pushChange.changeKind(),
+                            program.getVersion(),
+                            pushChange.values()
+                    ));
+                }
+            }
         }
 
         SyncChangeLog changeLog = syncChangeLogRepository.save(new SyncChangeLog(
@@ -158,9 +217,4 @@ public class SyncService {
 
         return new PushResult(changeLog.getOperationId(), APPLIED, changeLog.getSequence(), resources);
     }
-
-    public record ProgramValues(String name, Instant progressStartedAt) {}
-
-    private record ProgramCreation(PushChange change, ProgramValues values) {}
-
 }
