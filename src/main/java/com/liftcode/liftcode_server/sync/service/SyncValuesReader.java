@@ -44,7 +44,9 @@ public class SyncValuesReader {
 
     /**
      * Reads values that contain only some fields of the record. A missing field is null in the result.
-     * Rejects empty values and a field sent as null, which would otherwise look the same as a missing field.
+     * Rejects empty values and a sent field that converts to null, which would otherwise look the same
+     * as a missing field. A field converts to null when it is sent as null, and also when Jackson coerces
+     * the sent value to null, such as an empty string for a timestamp.
      */
     public <T> T readPartial(Map<String, Object> values, Class<T> type) {
         requireValues(values);
@@ -54,11 +56,12 @@ public class SyncValuesReader {
 
         T result = convert(partialMapper, values, type);
 
-        values.forEach((field, value) -> {
-            if (value == null) {
+        Map<?, ?> converted = partialMapper.convertValue(result, Map.class);
+        for (String field : values.keySet()) {
+            if (converted.get(field) == null) {
                 throw new InvalidRequestException("Missing or invalid value for field '%s'".formatted(field));
             }
-        });
+        }
         return result;
     }
 

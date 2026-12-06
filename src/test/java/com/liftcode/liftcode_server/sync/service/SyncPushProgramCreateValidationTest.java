@@ -62,6 +62,26 @@ class SyncPushProgramCreateValidationTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("name 이 빈 문자열이면 요청을 거부한다")
+    void rejectBlankName() {
+        User user = newUser();
+
+        assertThatThrownBy(() -> push(user, programCreate(programValues(""))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("name");
+    }
+
+    @Test
+    @DisplayName("name 이 50자를 넘으면 요청을 거부한다")
+    void rejectTooLongName() {
+        User user = newUser();
+
+        assertThatThrownBy(() -> push(user, programCreate(programValues("a".repeat(51)))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("name");
+    }
+
+    @Test
     @DisplayName("progressStartedAt 이 없으면 요청을 거부한다")
     void rejectMissingProgressStartedAt() {
         User user = newUser();

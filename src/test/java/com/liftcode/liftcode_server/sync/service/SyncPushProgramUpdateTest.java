@@ -68,6 +68,20 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("앞뒤 공백을 빼고 50자인 이름은 그대로 반영된다")
+    void acceptNameOfMaxLengthWithSurroundingSpaces() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "Original");
+        String name = " " + "a".repeat(50) + " ";
+
+        PushResponse response = push(user, programUpdate(programId, 0, Map.of("name", name)));
+        flushAndClear();
+
+        assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
+        assertThat(findProgram(programId).getName()).isEqualTo(name);
+    }
+
+    @Test
     @DisplayName("ChangeLog 에는 수정 후 버전과 클라이언트가 보낸 필드만 저장된다")
     void recordUpdateInChangeLog() {
         User user = newUser();

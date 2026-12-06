@@ -50,6 +50,41 @@ class SyncPushProgramUpdateValidationTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("progressStartedAt 을 빈 문자열로 보내면 무시하지 않고 요청을 거부한다")
+    void rejectBlankProgressStartedAt() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "Original");
+
+        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, Map.of("progressStartedAt", ""))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("progressStartedAt");
+
+        assertThat(changeLogCount(user)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("name 이 공백뿐이면 요청을 거부한다")
+    void rejectBlankName() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "Original");
+
+        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, Map.of("name", "   "))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("name");
+    }
+
+    @Test
+    @DisplayName("name 이 50자를 넘으면 요청을 거부한다")
+    void rejectTooLongName() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "Original");
+
+        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, Map.of("name", "a".repeat(51)))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("name");
+    }
+
+    @Test
     @DisplayName("values 가 비어 있으면 요청을 거부한다")
     void rejectEmptyValues() {
         User user = newUser();

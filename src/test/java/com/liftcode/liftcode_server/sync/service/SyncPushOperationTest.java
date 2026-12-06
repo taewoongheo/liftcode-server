@@ -65,6 +65,22 @@ class SyncPushOperationTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("한 operation 에서 같은 리소스를 두 번 바꾸면 요청을 거부하고 아무것도 반영하지 않는다")
+    void rejectDuplicateResource() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "Original");
+        PushChange first = programUpdate(programId, 0, Map.of("name", "First"));
+        PushChange second = programUpdate(programId, 0, Map.of("name", "Second"));
+
+        assertThatThrownBy(() -> push(user, first, second))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("Duplicate resource");
+
+        assertThat(findProgram(programId).getName()).isEqualTo("Original");
+        assertThat(changeLogCount(user)).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("변경 종류가 없으면 요청을 거부한다")
     void rejectChangeWithoutKind() {
         User user = newUser();

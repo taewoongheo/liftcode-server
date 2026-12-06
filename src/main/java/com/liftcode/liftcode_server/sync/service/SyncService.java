@@ -5,6 +5,7 @@ import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.program.repository.ProgramRepository;
 import com.liftcode.liftcode_server.sync.domain.SyncChangeLog;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
+import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
 import com.liftcode.liftcode_server.sync.dto.*;
 import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
 import com.liftcode.liftcode_server.user.domain.User;
@@ -17,9 +18,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -90,11 +93,18 @@ public class SyncService {
 
     /**
      * Validates each change in the operation and reads its values into a typed record.
+     * An operation may change each resource only once, so every base version refers to the stored state.
      */
     private List<ParsedChange> parseChanges(PushOperation operation) {
         List<ParsedChange> changes = new ArrayList<>();
+        Set<ResourceKey> resources = new HashSet<>();
 
         for (PushChange pushChange : operation.changes()) {
+            if (!resources.add(new ResourceKey(pushChange.resourceType(), pushChange.resourceId()))) {
+                throw new InvalidRequestException(
+                        "Duplicate resource in operation: " + pushChange.resourceType() + " " + pushChange.resourceId());
+            }
+
             if (pushChange.resourceType() == PROGRAM) {
                 switch (pushChange.changeKind()) {
                     case CREATE -> {
@@ -103,6 +113,7 @@ public class SyncService {
                                     "A create must not have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                         }
                         ProgramCreationValues parsedValues = valuesReader.readAll(pushChange.values(), ProgramCreationValues.class);
+                        requireValidProgramName(parsedValues.name());
                         changes.add(new ProgramCreation(pushChange, parsedValues));
                     }
                     case UPDATE -> {
@@ -111,6 +122,9 @@ public class SyncService {
                                     "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                         }
                         ProgramUpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), ProgramUpdateValues.class);
+                        if (parsedValues.name() != null) {
+                            requireValidProgramName(parsedValues.name());
+                        }
                         changes.add(new ProgramUpdate(pushChange, parsedValues));
                     }
                     case null, default -> throw new InvalidRequestException(
@@ -123,6 +137,23 @@ public class SyncService {
         }
 
         return changes;
+    }
+
+    private record ResourceKey(SyncResourceType resourceType, UUID resourceId) {}
+
+    /**
+     * Applies the database check on program names before any write, so an invalid name returns 400
+     * instead of failing on the constraint. PostgreSQL's {@code trim} removes only spaces, and its
+     * {@code length} counts characters rather than UTF-16 code units.
+     */
+    private static void requireValidProgramName(String name) {
+        String trimmed = name.replaceAll("^ +| +$", "");
+        int length = trimmed.codePointCount(0, trimmed.length());
+        if (length < 1 || length > Program.MAX_NAME_LENGTH) {
+            throw new InvalidRequestException(
+                    "Field 'name' must be 1 to %d characters long without surrounding spaces"
+                            .formatted(Program.MAX_NAME_LENGTH));
+        }
     }
 
     private List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
