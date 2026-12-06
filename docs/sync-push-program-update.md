@@ -42,7 +42,11 @@ Updates use the same endpoint and request shape as creates: `POST /sync/{userId}
 | `name` | string | The user renames the program |
 | `progressStartedAt` | ISO-8601 instant | The user restarts the program |
 
-A key that is absent leaves the field unchanged.
+A key that is absent leaves the field unchanged. The server rejects the request with 400 when:
+
+- a key is sent as `null`. Neither field can be cleared.
+- `values` is empty (`{}`) or missing.
+- a key is not in the table above, or its value has the wrong type. Creates are rejected the same way.
 
 ```json
 { "name": "Upper / Lower" }
@@ -131,6 +135,4 @@ PostgreSQL stores `changes` as `jsonb`, so the key order in the database can dif
 ## Undecided
 
 - **Missing resource.** The server rejects it with 400 for now. Should it be a `CONFLICT` instead? The Supabase implementation used version 0 for "not on the server", but 0 is now the first real version.
-- **Null values.** `name` cannot be null. Can `progressStartedAt` be cleared to mark the program as not started?
-- **Unknown keys and wrong types.** Reject them as creates do?
 - **Create and update of the same program in one operation.** See item 2 in `todo.md`.

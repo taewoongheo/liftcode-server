@@ -102,7 +102,7 @@ public class SyncService {
                             throw new InvalidRequestException(
                                     "A create must not have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                         }
-                        ProgramCreationValues parsedValues = valuesReader.read(pushChange.values(), ProgramCreationValues.class);
+                        ProgramCreationValues parsedValues = valuesReader.readAll(pushChange.values(), ProgramCreationValues.class);
                         changes.add(new ProgramCreation(pushChange, parsedValues));
                     }
                     case UPDATE -> {
@@ -110,7 +110,7 @@ public class SyncService {
                             throw new InvalidRequestException(
                                     "A update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                         }
-                        ProgramUpdateValues parsedValues = valuesReader.read(pushChange.values(), ProgramUpdateValues.class);
+                        ProgramUpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), ProgramUpdateValues.class);
                         changes.add(new ProgramUpdate(pushChange, parsedValues));
                     }
                 }
