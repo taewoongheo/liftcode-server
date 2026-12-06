@@ -1,0 +1,129 @@
+package com.liftcode.liftcode_server.sync.service;
+
+import com.liftcode.liftcode_server.program.domain.Program;
+import com.liftcode.liftcode_server.program.repository.ProgramRepository;
+import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
+import com.liftcode.liftcode_server.sync.dto.PushChange;
+import com.liftcode.liftcode_server.sync.dto.PushOperation;
+import com.liftcode.liftcode_server.sync.dto.PushRequest;
+import com.liftcode.liftcode_server.sync.dto.PushResponse;
+import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
+import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.user.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
+
+/**
+ * Shared setup and helpers for {@link SyncService#push} tests.
+ * Each test runs in a transaction that is rolled back afterward.
+ */
+@SpringBootTest
+@Transactional
+abstract class SyncPushTestSupport {
+
+    protected static final String STARTED_AT = "2026-11-26T09:00:00Z";
+
+    @Autowired
+    protected SyncService syncService;
+
+    @Autowired
+    protected ProgramRepository programRepository;
+
+    @Autowired
+    protected SyncChangeLogRepository syncChangeLogRepository;
+
+    @Autowired
+    protected UserRepository userRepository;
+
+    @Autowired
+    protected EntityManager em;
+
+    // ---- Given ----
+
+    protected User newUser() {
+        return userRepository.save(new User("tester"));
+    }
+
+    /**
+     * Creates a program at version 0 and clears the persistence context,
+     * so the next push reads the program from the database.
+     */
+    protected UUID givenProgram(User user, String name) {
+        UUID programId = UUID.randomUUID();
+        push(user, programCreate(programId, programValues(name)));
+        flushAndClear();
+        return programId;
+    }
+
+    // ---- Requests ----
+
+    /** Pushes one operation that contains the given changes. */
+    protected PushResponse push(User user, PushChange... changes) {
+        return syncService.push(user.getId(), pushRequest(changes));
+    }
+
+    /** Builds a request with one operation that contains the given changes. */
+    protected static PushRequest pushRequest(PushChange... changes) {
+        return new PushRequest(UUID.randomUUID(), List.of(
+                new PushOperation(UUID.randomUUID(), Instant.now(), List.of(changes))));
+    }
+
+    protected static PushChange programCreate(Map<String, Object> values) {
+        return programCreate(UUID.randomUUID(), values);
+    }
+
+    protected static PushChange programCreate(UUID programId, Map<String, Object> values) {
+        return new PushChange(PROGRAM, programId, CREATE, null, values);
+    }
+
+    protected static PushChange programUpdate(UUID programId, int baseVersion, Map<String, Object> values) {
+        return new PushChange(PROGRAM, programId, UPDATE, baseVersion, values);
+    }
+
+    protected static Map<String, Object> programValues(String name) {
+        return Map.of("name", name, "progressStartedAt", STARTED_AT);
+    }
+
+    // ---- Reads ----
+
+    /** Writes pending changes and clears the persistence context, as if the next push were a separate request. */
+    protected void flushAndClear() {
+        em.flush();
+        em.clear();
+    }
+
+    protected Program findProgram(UUID programId) {
+        return programRepository.findById(programId).orElseThrow();
+    }
+
+    /** Returns the changes recorded for the first operation of the response. */
+    protected List<SyncChange> loggedChanges(PushResponse response) {
+        Long sequence = response.results().get(0).sequence();
+        return syncChangeLogRepository.findById(sequence).orElseThrow().getChanges();
+    }
+
+    /** Counts only this user's rows, so other data in the development database does not affect the result. */
+    protected long programCount(User user) {
+        return em.createQuery("select count(p) from Program p where p.user.id = :userId", Long.class)
+                .setParameter("userId", user.getId())
+                .getSingleResult();
+    }
+
+    /** Counts only this user's rows, so other data in the development database does not affect the result. */
+    protected long changeLogCount(User user) {
+        return em.createQuery("select count(l) from SyncChangeLog l where l.user.id = :userId", Long.class)
+                .setParameter("userId", user.getId())
+                .getSingleResult();
+    }
+}

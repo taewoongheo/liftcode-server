@@ -1,0 +1,138 @@
+# Sync push: update a program
+
+**Status.** Describes the basic update that the tests in `SyncPushProgramUpdateTest` cover. Items under [Undecided](#undecided) are open questions.
+
+## Request
+
+Updates use the same endpoint and request shape as creates: `POST /sync/{userId}`.
+
+```json
+{
+  "deviceId": "6f1c2a7e-3b4d-4c5e-9f60-718293a4b5c6",
+  "operations": [
+    {
+      "operationId": "a3b2c1d0-e9f8-4a7b-8c6d-5e4f3a2b1c0d",
+      "occurredAt": "2026-12-01T09:00:00Z",
+      "changes": [
+        {
+          "resourceType": "PROGRAM",
+          "resourceId": "e926299e-6f67-431b-805a-e33fd4c4753c",
+          "changeKind": "UPDATE",
+          "baseVersion": 0,
+          "values": { "name": "Upper / Lower" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Value for an update |
+|---|---|
+| `resourceType` | `PROGRAM` |
+| `resourceId` | The ID of a program that exists on the server |
+| `changeKind` | `UPDATE` |
+| `baseVersion` | The program's server version that the client last received. The first version is 0. |
+| `values` | Only the fields that changed |
+
+## Values
+
+| Key | Type | Sent when |
+|---|---|---|
+| `name` | string | The user renames the program |
+| `progressStartedAt` | ISO-8601 instant | The user restarts the program |
+
+A key that is absent leaves the field unchanged. The server rejects the request with 400 when:
+
+- a key is sent as `null`, or as a value that reads as `null`, such as `""` for `progressStartedAt`. Neither field can be cleared.
+- `name` is empty or longer than 50 characters after removing surrounding spaces. Creates are checked the same way.
+- `values` is empty (`{}`) or missing.
+- a key is not in the table above, or its value has the wrong type. Creates are rejected the same way.
+
+```json
+{ "name": "Upper / Lower" }
+```
+
+```json
+{ "progressStartedAt": "2026-12-01T09:00:00Z" }
+```
+
+## Server processing
+
+1. If the operation ID was already applied, return the stored result. This works as it does for creates.
+2. Reject the request with 400 if `baseVersion` is missing, the operation changes the same program more than once, the program does not exist, or it belongs to another user.
+3. If `baseVersion` differs from the program's current version, apply nothing and respond with `CONFLICT` (see [Conflict](#conflict)).
+4. Otherwise, apply each field in `values`. The program's version increases by 1 only when a stored field changes. An update whose values equal the stored values is still `APPLIED` and recorded in the change log, with the version unchanged (see item 6 in `todo.md`).
+5. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and `values` as the client sent them.
+
+## Response
+
+```json
+{
+  "results": [
+    {
+      "operationId": "a3b2c1d0-e9f8-4a7b-8c6d-5e4f3a2b1c0d",
+      "status": "APPLIED",
+      "sequence": 43,
+      "resources": [
+        {
+          "resourceType": "PROGRAM",
+          "resourceId": "e926299e-6f67-431b-805a-e33fd4c4753c",
+          "version": 1
+        }
+      ]
+    }
+  ]
+}
+```
+
+## Conflict
+
+A `baseVersion` that differs from the current version means the client edited a state it no longer has. Another device changed the program after the client last received it. Applying the update would silently overwrite that change, so the server rejects the whole operation and returns the current version.
+
+```json
+{
+  "results": [
+    {
+      "operationId": "a3b2c1d0-e9f8-4a7b-8c6d-5e4f3a2b1c0d",
+      "status": "CONFLICT",
+      "sequence": null,
+      "resources": [
+        {
+          "resourceType": "PROGRAM",
+          "resourceId": "e926299e-6f67-431b-805a-e33fd4c4753c",
+          "version": 1
+        }
+      ]
+    }
+  ]
+}
+```
+
+The server stops at the first conflicting operation, as it does for creates. The program and the change log stay unchanged.
+
+## Change log entry
+
+```json
+[
+  {
+    "resourceType": "PROGRAM",
+    "resourceId": "e926299e-6f67-431b-805a-e33fd4c4753c",
+    "changeKind": "UPDATE",
+    "version": 1,
+    "values": { "name": "Upper / Lower" }
+  }
+]
+```
+
+PostgreSQL stores `changes` as `jsonb`, so the key order in the database can differ.
+
+## Differences from the current client
+
+- The client sends lowercase values such as `program` and `update`.
+- When program items change, the client adds `itemList` and `removedItemIds` to the program's values. The server syncs each program item as its own `PROGRAM_ITEM` resource instead.
+- The client syncs a restart as a new `program_run` and a `program_state` update. The server represents it as a program update of `progressStartedAt`.
+
+## Undecided
+
+- **Missing resource.** The server rejects it with 400 for now. Should it be a `CONFLICT` instead? The Supabase implementation used version 0 for "not on the server", but 0 is now the first real version.

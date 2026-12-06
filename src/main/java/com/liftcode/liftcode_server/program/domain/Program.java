@@ -19,6 +19,9 @@ import static jakarta.persistence.FetchType.LAZY;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Program extends VersionedEntity {
 
+    /** The longest name allowed, counted in characters after removing surrounding spaces. */
+    public static final int MAX_NAME_LENGTH = 50;
+
     @Id
     private UUID id;
 
@@ -29,11 +32,19 @@ public class Program extends VersionedEntity {
         this.progressStartedAt = progressStartedAt;
     }
 
+    public void changeName(@NonNull String name) {
+        this.name = name;
+    }
+
+    public void updateProgressStartedAt(@NonNull Instant progressStartedAt) {
+        this.progressStartedAt = progressStartedAt;
+    }
+
     @ManyToOne(fetch = LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Column(nullable = false, check = @CheckConstraint(constraint = "length(trim(name)) between 1 and 50"))
+    @Column(nullable = false, check = @CheckConstraint(constraint = "length(trim(name)) between 1 and " + MAX_NAME_LENGTH))
     private String name;
 
     @Column(name = "progress_started_at", nullable = false)
