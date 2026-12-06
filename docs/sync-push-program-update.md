@@ -1,6 +1,6 @@
 # Sync push: update a program
 
-**Status.** Describes the basic update that the tests in `SyncPushProgramUpdateTest` cover. Items under [Undecided](#undecided) are not implemented.
+**Status.** Describes the basic update that the tests in `SyncPushProgramUpdateTest` cover. Items under [Undecided](#undecided) are open questions.
 
 ## Request
 
@@ -55,9 +55,10 @@ A key that is absent leaves the field unchanged.
 ## Server processing
 
 1. If the operation ID was already applied, return the stored result. This works as it does for creates.
-2. Load the program and apply each field in `values`.
-3. The program's version increases by 1.
-4. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and `values` as the client sent them.
+2. Reject the request with 400 if `baseVersion` is missing, the program does not exist, or it belongs to another user.
+3. If `baseVersion` differs from the program's current version, apply nothing and respond with `CONFLICT` (see [Conflict](#conflict)).
+4. Otherwise, apply each field in `values`. The program's version increases by 1.
+5. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and `values` as the client sent them.
 
 ## Response
 
@@ -79,6 +80,31 @@ A key that is absent leaves the field unchanged.
   ]
 }
 ```
+
+## Conflict
+
+A `baseVersion` that differs from the current version means the client edited a state it no longer has. Another device changed the program after the client last received it. Applying the update would silently overwrite that change, so the server rejects the whole operation and returns the current version.
+
+```json
+{
+  "results": [
+    {
+      "operationId": "a3b2c1d0-e9f8-4a7b-8c6d-5e4f3a2b1c0d",
+      "status": "CONFLICT",
+      "sequence": null,
+      "resources": [
+        {
+          "resourceType": "PROGRAM",
+          "resourceId": "e926299e-6f67-431b-805a-e33fd4c4753c",
+          "version": 1
+        }
+      ]
+    }
+  ]
+}
+```
+
+The server stops at the first conflicting operation, as it does for creates. The program and the change log stay unchanged.
 
 ## Change log entry
 
@@ -104,10 +130,7 @@ PostgreSQL stores `changes` as `jsonb`, so the key order in the database can dif
 
 ## Undecided
 
-- **Version mismatch.** Return `CONFLICT` with the current version when `baseVersion` differs from it? The Supabase implementation did.
-- **Missing base version.** Reject an update whose `baseVersion` is null?
-- **Missing resource.** How to answer an update of a program that does not exist? The Supabase implementation used version 0 for "not on the server", but 0 is now the first real version.
-- **Another user's resource.** Reject it as creates do?
+- **Missing resource.** The server rejects it with 400 for now. Should it be a `CONFLICT` instead? The Supabase implementation used version 0 for "not on the server", but 0 is now the first real version.
 - **Null values.** `name` cannot be null. Can `progressStartedAt` be cleared to mark the program as not started?
 - **Unknown keys and wrong types.** Reject them as creates do?
 - **Create and update of the same program in one operation.** See item 2 in `todo.md`.

@@ -1,5 +1,6 @@
 package com.liftcode.liftcode_server.sync.service;
 
+import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.dto.PushResponse;
@@ -16,7 +17,9 @@ import java.util.UUID;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.dto.PushStatus.APPLIED;
+import static com.liftcode.liftcode_server.sync.dto.PushStatus.CONFLICT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DisplayName("Program 수정 push")
 class SyncPushProgramUpdateTest extends SyncPushTestSupport {
@@ -92,5 +95,41 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
         Program program = findProgram(programId);
         assertThat(program.getName()).isEqualTo("Second");
         assertThat(program.getVersion()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("baseVersion 이 현재 버전과 다르면 CONFLICT 로 응답하고 현재 버전을 돌려주며 행은 바뀌지 않는다")
+    void conflictWhenBaseVersionIsStale() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "Original");
+        push(user, programUpdate(programId, 0, Map.of("name", "First")));
+        flushAndClear();
+
+        PushResponse response = push(user, programUpdate(programId, 0, Map.of("name", "Stale")));
+        flushAndClear();
+
+        PushResult result = response.results().get(0);
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.sequence()).isNull();
+        assertThat(result.resources()).containsExactly(new ResourceVersion(PROGRAM, programId, 1));
+        Program program = findProgram(programId);
+        assertThat(program.getName()).isEqualTo("First");
+        assertThat(program.getVersion()).isEqualTo(1);
+        assertThat(changeLogCount(user)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("다른 사용자의 리소스를 수정하면 요청을 거부하고 그 행은 바뀌지 않는다")
+    void rejectUpdatingResourceOwnedByAnotherUser() {
+        User owner = newUser();
+        User other = newUser();
+        UUID programId = givenProgram(owner, "Owner's");
+
+        assertThatThrownBy(() -> push(other, programUpdate(programId, 0, Map.of("name", "Taken"))))
+                .isInstanceOf(InvalidRequestException.class);
+
+        Program program = findProgram(programId);
+        assertThat(program.getName()).isEqualTo("Owner's");
+        assertThat(program.getVersion()).isEqualTo(0);
     }
 }

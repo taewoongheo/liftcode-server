@@ -25,6 +25,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.dto.PushStatus.APPLIED;
 import static com.liftcode.liftcode_server.sync.dto.PushStatus.CONFLICT;
@@ -123,15 +124,20 @@ public class SyncService {
     }
 
     private List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
+        List<ResourceVersion> conflicts = new ArrayList<>();
+
+        List<UUID> programIds = changes.stream()
+                .map(change -> change.pushChange().resourceId())
+                .toList();
+
+        Map<UUID, Program> existingPrograms = programRepository.findAllById(programIds).stream()
+                .collect(Collectors.toMap(Program::getId, Function.identity()));
+
+        // create
         List<UUID> createdProgramIds = changes.stream()
                 .filter(change -> change.pushChange().changeKind() == CREATE)
                 .map(change -> change.pushChange().resourceId())
                 .toList();
-
-        Map<UUID, Program> existingPrograms = programRepository.findAllById(createdProgramIds).stream()
-                .collect(Collectors.toMap(Program::getId, Function.identity()));
-
-        List<ResourceVersion> conflicts = new ArrayList<>();
 
         for (UUID programId : createdProgramIds) {
             Program existing = existingPrograms.get(programId);
@@ -142,6 +148,26 @@ public class SyncService {
                 throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
             }
             conflicts.add(new ResourceVersion(PROGRAM, existing.getId(), existing.getVersion()));
+        }
+
+        // update
+        List<PushChange> updates = changes.stream()
+                .map(ParsedChange::pushChange)
+                .filter(pushChange -> pushChange.changeKind() == UPDATE)
+                .toList();
+
+        for (PushChange update : updates) {
+            UUID programId = update.resourceId();
+            Program existing = existingPrograms.get(programId);
+            if (existing == null) {
+                throw new InvalidRequestException("Program not found: " + programId);
+            }
+            if (!existing.getUser().getId().equals(user.getId())) {
+                throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
+            }
+            if (!existing.getVersion().equals(update.baseVersion())) {
+                conflicts.add(new ResourceVersion(PROGRAM, programId, existing.getVersion()));
+            }
         }
 
         return conflicts;
