@@ -61,7 +61,7 @@ A key that is absent leaves the field unchanged. The server rejects the request 
 1. If the operation ID was already applied, return the stored result. This works as it does for creates.
 2. Reject the request with 400 if `baseVersion` is missing, the program does not exist, or it belongs to another user.
 3. If `baseVersion` differs from the program's current version, apply nothing and respond with `CONFLICT` (see [Conflict](#conflict)).
-4. Otherwise, apply each field in `values`. The program's version increases by 1.
+4. Otherwise, apply each field in `values`. The program's version increases by 1 only when a stored field changes. An update whose values equal the stored values is still `APPLIED` and recorded in the change log, with the version unchanged (see item 8 in `todo.md`).
 5. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and `values` as the client sent them.
 
 ## Response
