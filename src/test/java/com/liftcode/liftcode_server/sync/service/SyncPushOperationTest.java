@@ -63,4 +63,17 @@ class SyncPushOperationTest extends SyncPushTestSupport {
 
         assertThat(changeLogCount(user)).isZero();
     }
+
+    @Test
+    @DisplayName("변경 종류가 없으면 요청을 거부한다")
+    void rejectChangeWithoutKind() {
+        User user = newUser();
+        PushChange change = new PushChange(PROGRAM, UUID.randomUUID(), null, null, programValues("ProgramA"));
+
+        assertThatThrownBy(() -> push(user, change))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("Unsupported change");
+
+        assertThat(changeLogCount(user)).isZero();
+    }
 }

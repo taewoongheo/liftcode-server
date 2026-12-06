@@ -113,7 +113,7 @@ public class SyncService {
                         ProgramUpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), ProgramUpdateValues.class);
                         changes.add(new ProgramUpdate(pushChange, parsedValues));
                     }
-                    default -> throw new InvalidRequestException(
+                    case null, default -> throw new InvalidRequestException(
                             "Unsupported change: " + pushChange.resourceType() + " " + pushChange.changeKind());
                 }
             } else {
