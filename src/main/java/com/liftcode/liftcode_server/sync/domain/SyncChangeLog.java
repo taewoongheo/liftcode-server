@@ -60,11 +60,13 @@ public class SyncChangeLog {
             @NonNull UUID operationId,
             @NonNull UUID deviceId,
             @NonNull Instant occurredAt,
+            @NonNull Instant createdAt,
             @NonNull List<SyncChange> changes) {
         this.user = user;
         this.operationId = operationId;
         this.deviceId = deviceId;
         this.occurredAt = occurredAt;
+        this.createdAt = createdAt;
         this.changes = List.copyOf(changes);
     }
 }

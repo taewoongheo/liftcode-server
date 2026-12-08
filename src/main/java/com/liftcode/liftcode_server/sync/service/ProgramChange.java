@@ -1,6 +1,6 @@
 package com.liftcode.liftcode_server.sync.service;
 
-import com.liftcode.liftcode_server.sync.dto.PushChange;
+import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import jakarta.annotation.Nullable;
 
 import java.time.Instant;

@@ -5,8 +5,10 @@ import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.program.repository.ProgramRepository;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
-import com.liftcode.liftcode_server.sync.dto.PushChange;
-import com.liftcode.liftcode_server.sync.dto.ResourceVersion;
+import com.liftcode.liftcode_server.sync.dto.pull.ProgramState;
+import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
+import com.liftcode.liftcode_server.sync.dto.push.PushChange;
+import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.sync.service.ProgramChange.Creation;
 import com.liftcode.liftcode_server.sync.service.ProgramChange.CreationValues;
 import com.liftcode.liftcode_server.sync.service.ProgramChange.Deletion;
@@ -29,8 +31,9 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPD
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 
 /**
- * Handles the {@code PROGRAM} changes of a push: validates each change, checks the changes
- * against the stored programs, and applies them. {@link SyncService} calls it inside its transaction.
+ * Handles {@code PROGRAM} for sync. For a push, validates each change, checks the changes against
+ * the stored programs, and applies them. For a pull, reads the stored programs as states.
+ * {@link SyncService} calls it inside its transaction.
  */
 @Component
 @RequiredArgsConstructor
@@ -227,5 +230,18 @@ class ProgramSyncHandler implements SyncHandler {
             default -> throw new IllegalArgumentException(
                     "Not a program change: " + change.pushChange().resourceType());
         }
+    }
+
+    @Override
+    public List<PullResource> readStates(User user, List<UUID> resourceIds) {
+        // ID 는 이 사용자의 change log 에서 왔지만, 삭제된 ID 를 다른 사용자가 다시 만들었을 수 있어 소유자를 확인한다.
+        return programRepository.findAllById(resourceIds).stream()
+                .filter(program -> program.getUser().getId().equals(user.getId()))
+                .map(program -> PullResource.existing(
+                        PROGRAM,
+                        program.getId(),
+                        program.getVersion(),
+                        new ProgramState(program.getName(), program.getProgressStartedAt())))
+                .toList();
     }
 }

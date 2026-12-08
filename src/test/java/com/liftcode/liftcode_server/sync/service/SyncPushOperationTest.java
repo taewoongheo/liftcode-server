@@ -1,9 +1,9 @@
 package com.liftcode.liftcode_server.sync.service;
 
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
-import com.liftcode.liftcode_server.sync.dto.PushChange;
-import com.liftcode.liftcode_server.sync.dto.PushRequest;
-import com.liftcode.liftcode_server.sync.dto.PushResponse;
+import com.liftcode.liftcode_server.sync.dto.push.PushChange;
+import com.liftcode.liftcode_server.sync.dto.push.PushRequest;
+import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
 import com.liftcode.liftcode_server.user.domain.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

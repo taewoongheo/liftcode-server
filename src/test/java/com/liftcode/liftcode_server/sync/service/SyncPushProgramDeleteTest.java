@@ -2,10 +2,10 @@ package com.liftcode.liftcode_server.sync.service;
 
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
-import com.liftcode.liftcode_server.sync.dto.PushRequest;
-import com.liftcode.liftcode_server.sync.dto.PushResponse;
-import com.liftcode.liftcode_server.sync.dto.PushResult;
-import com.liftcode.liftcode_server.sync.dto.ResourceVersion;
+import com.liftcode.liftcode_server.sync.dto.push.PushRequest;
+import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
+import com.liftcode.liftcode_server.sync.dto.push.PushResult;
+import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,8 +15,8 @@ import java.util.UUID;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
-import static com.liftcode.liftcode_server.sync.dto.PushStatus.APPLIED;
-import static com.liftcode.liftcode_server.sync.dto.PushStatus.CONFLICT;
+import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.APPLIED;
+import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.CONFLICT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 

@@ -1,4 +1,4 @@
-package com.liftcode.liftcode_server.sync.dto;
+package com.liftcode.liftcode_server.sync.dto.pull;
 
 import com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
@@ -6,9 +6,9 @@ import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
 import java.util.Map;
 import java.util.UUID;
 
-public record PushChange(
+public record PullChange(
         SyncResourceType resourceType,
         UUID resourceId,
         SyncChangeKind changeKind,
-        Integer baseVersion,
+        int version,
         Map<String, Object> values) {}
