@@ -41,14 +41,25 @@ public final class FractionalIndex {
         return new String(digits, 0, width);
     }
 
+    /**
+     * Returns whether the key is in the form {@link #between} produces: at least two base digits, not zero,
+     * and no trailing zero beyond the first two digits. Any such key is valid, not only a midpoint.
+     */
+    public static boolean isCanonical(String key) {
+        if (key == null || key.length() < MIN_WIDTH || key.equals("00")
+                || (key.length() > MIN_WIDTH && key.endsWith("0"))) {
+            return false;
+        }
+        return key.chars().allMatch(c -> DIGITS.indexOf(c) >= 0);
+    }
+
     private static BigInteger scaledValue(String key, int width) {
-        if (key.length() < MIN_WIDTH || key.equals("00") || (key.length() > MIN_WIDTH && key.endsWith("0"))) {
+        if (!isCanonical(key)) {
             throw new IllegalArgumentException("Expected a canonical fractional index");
         }
         BigInteger value = BigInteger.ZERO;
         for (int i = 0; i < key.length(); i++) {
             int digit = DIGITS.indexOf(key.charAt(i));
-            if (digit < 0) throw new IllegalArgumentException("Invalid fractional index digit");
             value = value.multiply(BASE).add(BigInteger.valueOf(digit));
         }
         return value.multiply(BASE.pow(width - key.length()));

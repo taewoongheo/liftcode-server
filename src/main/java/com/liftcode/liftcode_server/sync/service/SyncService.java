@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -247,7 +248,7 @@ public class SyncService {
 
     private PushResult apply(User user, UUID deviceId, PushOperation operation, List<ParsedChange> changes) {
         List<SyncChange> syncChanges = new ArrayList<>();
-        for (ParsedChange change : changes) {
+        for (ParsedChange change : inApplyOrder(changes)) {
             syncChanges.add(handlers.get(change.pushChange().resourceType()).apply(user, change));
         }
 
@@ -260,6 +261,18 @@ public class SyncService {
                 syncChanges));
 
         return appliedResult(changeLog);
+    }
+
+    /**
+     * Orders the changes so that a parent is applied before the children that reference it, whatever order
+     * the client sent them in. A handler can then find a parent created earlier in the same operation.
+     * {@link SyncResourceType} declares each parent type before its children. The sort is stable, so the
+     * changes of one type keep the order the client sent them in.
+     */
+    private static List<ParsedChange> inApplyOrder(List<ParsedChange> changes) {
+        return changes.stream()
+                .sorted(Comparator.comparing(change -> change.pushChange().resourceType()))
+                .toList();
     }
 
     private static PushResult appliedResult(SyncChangeLog changeLog) {

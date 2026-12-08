@@ -1,5 +1,6 @@
 package com.liftcode.liftcode_server.sync.service;
 
+import com.liftcode.liftcode_server.program.dto.ProgramItemState;
 import com.liftcode.liftcode_server.program.dto.ProgramState;
 import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
 import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
@@ -20,6 +21,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CRE
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @DisplayName("pull")
@@ -118,6 +120,23 @@ class SyncPullTest extends SyncPullTestSupport {
         assertThat(response.operations()).hasSize(2);
         assertThat(response.resources()).containsExactly(PullResource.existing(
                 PROGRAM, programId, 1, new ProgramState("Renamed", Instant.parse(STARTED_AT))));
+    }
+
+    @Test
+    @DisplayName("Program 과 함께 만든 아이템은 Program 상태 다음에 programId 와 sortKey 를 담은 상태로 돌려준다")
+    void returnProgramItemState() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        pushed(user,
+                programItemCreate(itemId, programId, "V0"),
+                programCreate(programId, programValues("ProgramA")));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).containsExactly(
+                PullResource.existing(PROGRAM, programId, 0, new ProgramState("ProgramA", Instant.parse(STARTED_AT))),
+                PullResource.existing(PROGRAM_ITEM, itemId, 0, new ProgramItemState(programId, "V0")));
     }
 
     @Test

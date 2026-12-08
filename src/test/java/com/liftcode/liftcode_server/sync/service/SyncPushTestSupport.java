@@ -1,6 +1,8 @@
 package com.liftcode.liftcode_server.sync.service;
 
 import com.liftcode.liftcode_server.program.domain.Program;
+import com.liftcode.liftcode_server.program.domain.ProgramItem;
+import com.liftcode.liftcode_server.program.repository.ProgramItemRepository;
 import com.liftcode.liftcode_server.program.repository.ProgramRepository;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
@@ -24,6 +26,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CRE
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 
 /**
  * Shared setup and helpers for {@link SyncService#push} tests.
@@ -40,6 +43,9 @@ abstract class SyncPushTestSupport {
 
     @Autowired
     protected ProgramRepository programRepository;
+
+    @Autowired
+    protected ProgramItemRepository programItemRepository;
 
     @Autowired
     protected SyncChangeLogRepository syncChangeLogRepository;
@@ -100,6 +106,14 @@ abstract class SyncPushTestSupport {
         return Map.of("name", name, "progressStartedAt", STARTED_AT);
     }
 
+    protected static PushChange programItemCreate(UUID itemId, UUID programId, String sortKey) {
+        return new PushChange(PROGRAM_ITEM, itemId, CREATE, null, programItemValues(programId, sortKey));
+    }
+
+    protected static Map<String, Object> programItemValues(UUID programId, String sortKey) {
+        return Map.of("programId", programId.toString(), "sortKey", sortKey);
+    }
+
     // ---- Reads ----
 
     /** Writes pending changes and clears the persistence context, as if the next push were a separate request. */
@@ -110,6 +124,10 @@ abstract class SyncPushTestSupport {
 
     protected Program findProgram(UUID programId) {
         return programRepository.findById(programId).orElseThrow();
+    }
+
+    protected ProgramItem findProgramItem(UUID itemId) {
+        return programItemRepository.findById(itemId).orElseThrow();
     }
 
     /** Returns the changes recorded for the first operation of the response. */

@@ -6,6 +6,8 @@ Server schema changes to account for when updating the LiftCode client.
 
 - Server mappings use a string `sort_key` in place of integer `position` for workout exercises, workout sets, exercise logs, and set logs. Keys sort in ascending order and are unique within the parent list. `ProgramItem` also uses the shared `OrderedItem` mapping.
 - When migrating existing rows, assign keys in the original `position` order within each parent list. When updating the client, preserve list order across sync and use fractional keys wherever the client needs to generate or compare server sort keys.
+- Generate a new key at a random point between its neighbors' keys, not at their midpoint. Two devices that insert at the same position while offline compute the same midpoint, and the second push would then fail on the duplicate key. A random point makes that collision unlikely. Inserting a row never changes the keys of existing rows, so a device that pushes a long-queued insert adds its row between the neighbors it last saw and leaves the other rows unchanged.
+- The server checks only that a key is a canonical fractional index, and rejects a duplicate key within the parent list with 400. That rejection fails the whole push. Program items follow this rule now; the other ordered rows will follow it when they are synced.
 
 ## Standalone workouts
 
@@ -80,7 +82,9 @@ Reset a customization by deleting its scheme. Resolve an exercise override first
 - When a resource has unsent local changes, treat the keys of each pulled change's values as the fields the server changed. Remove the `logicalFields` expansion of nested payloads.
 - Record a row deletion only as a `DELETE` change in `sync_change_log`. There is no tombstone table. Pull reports a deleted resource from its `DELETE` change, with no `state`.
 - Every synced row has a UUID resource ID. Workouts and other user-created rows use random UUIDs. Rows that must be unique per key, such as rest timer overrides and equipment configurations, use deterministic UUIDs.
-- The following remain to be decided: whether deleting a parent records a `DELETE` change for each child, and how to handle a change that references a deleted parent or a duplicate sort key.
+- Within an operation, the server applies a parent's create before its children's, whatever order the client sends them in, so a program and its items can be created in one operation.
+- A change that references a missing parent, including one that another device deleted, is rejected with 400. A duplicate sort key is rejected with 400 (see "Fractional indexing for ordered items").
+- The following remains to be decided: whether deleting a parent records a `DELETE` change for each child.
 
 ## Server versions
 
