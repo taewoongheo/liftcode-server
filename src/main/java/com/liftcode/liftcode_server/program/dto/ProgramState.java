@@ -1,4 +1,4 @@
-package com.liftcode.liftcode_server.sync.dto.pull;
+package com.liftcode.liftcode_server.program.dto;
 
 import java.time.Instant;
 

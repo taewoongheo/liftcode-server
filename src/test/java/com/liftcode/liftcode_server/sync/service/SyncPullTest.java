@@ -1,6 +1,6 @@
 package com.liftcode.liftcode_server.sync.service;
 
-import com.liftcode.liftcode_server.sync.dto.pull.ProgramState;
+import com.liftcode.liftcode_server.program.dto.ProgramState;
 import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
 import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
