@@ -73,6 +73,17 @@ abstract class SyncPushTestSupport {
         return programId;
     }
 
+    /**
+     * Creates a program item at version 0 and clears the persistence context,
+     * so the next push reads the item from the database.
+     */
+    protected UUID givenProgramItem(User user, UUID programId, String sortKey) {
+        UUID itemId = UUID.randomUUID();
+        push(user, programItemCreate(itemId, programId, sortKey));
+        flushAndClear();
+        return itemId;
+    }
+
     // ---- Requests ----
 
     /** Pushes one operation that contains the given changes. */
@@ -108,6 +119,10 @@ abstract class SyncPushTestSupport {
 
     protected static PushChange programItemCreate(UUID itemId, UUID programId, String sortKey) {
         return new PushChange(PROGRAM_ITEM, itemId, CREATE, null, programItemValues(programId, sortKey));
+    }
+
+    protected static PushChange programItemUpdate(UUID itemId, int baseVersion, Map<String, Object> values) {
+        return new PushChange(PROGRAM_ITEM, itemId, UPDATE, baseVersion, values);
     }
 
     protected static Map<String, Object> programItemValues(UUID programId, String sortKey) {

@@ -9,6 +9,8 @@ import com.liftcode.liftcode_server.program.repository.ProgramItemRepository;
 import com.liftcode.liftcode_server.program.repository.ProgramRepository;
 import com.liftcode.liftcode_server.program.service.ProgramItemChange.Creation;
 import com.liftcode.liftcode_server.program.service.ProgramItemChange.CreationValues;
+import com.liftcode.liftcode_server.program.service.ProgramItemChange.Update;
+import com.liftcode.liftcode_server.program.service.ProgramItemChange.UpdateValues;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
@@ -30,11 +32,12 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 
 /**
- * Handles {@code PROGRAM_ITEM} for sync. Only creates are supported so far.
+ * Handles {@code PROGRAM_ITEM} for sync. Creates and updates are supported so far.
  * <p>
  * An item's program may be created in the same operation, so the handler checks the program when it applies
  * the item, not in {@link #findConflicts}. {@link SyncService} applies programs before their items, so the
@@ -56,24 +59,46 @@ class ProgramItemSyncHandler implements SyncHandler {
 
     @Override
     public ProgramItemChange parse(PushChange pushChange) {
-        if (pushChange.changeKind() != CREATE) {
-            throw new InvalidRequestException(
+        switch (pushChange.changeKind()) {
+            case CREATE -> {
+                if (pushChange.baseVersion() != null) {
+                    throw new InvalidRequestException(
+                            "A create must not have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                CreationValues parsedValues = valuesReader.readAll(pushChange.values(), CreationValues.class);
+                requireCanonicalSortKey(parsedValues.sortKey());
+                return new Creation(pushChange, parsedValues);
+            }
+            case UPDATE -> {
+                if (pushChange.baseVersion() == null) {
+                    throw new InvalidRequestException(
+                            "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
+                if (parsedValues.sortKey() != null) {
+                    requireCanonicalSortKey(parsedValues.sortKey());
+                }
+                return new Update(pushChange, parsedValues);
+            }
+            case null, default -> throw new InvalidRequestException(
                     "Unsupported change: " + pushChange.resourceType() + " " + pushChange.changeKind());
         }
-        if (pushChange.baseVersion() != null) {
-            throw new InvalidRequestException(
-                    "A create must not have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
-        }
-        CreationValues parsedValues = valuesReader.readAll(pushChange.values(), CreationValues.class);
-        if (!FractionalIndex.isCanonical(parsedValues.sortKey())) {
-            throw new InvalidRequestException("Field 'sortKey' must be a canonical fractional index");
-        }
-        return new Creation(pushChange, parsedValues);
     }
 
-    /** Returns a conflict for each item ID that the user already has, as program creates do. */
+    private static void requireCanonicalSortKey(String sortKey) {
+        if (!FractionalIndex.isCanonical(sortKey)) {
+            throw new InvalidRequestException("Field 'sortKey' must be a canonical fractional index");
+        }
+    }
+
+    /**
+     * Returns a conflict for each created item ID that the user already has, as program creates do,
+     * and for each updated item whose base version is not its current version.
+     */
     @Override
     public List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
+        List<ResourceVersion> conflicts = new ArrayList<>();
+
         List<UUID> itemIds = changes.stream()
                 .map(change -> change.pushChange().resourceId())
                 .toList();
@@ -81,45 +106,87 @@ class ProgramItemSyncHandler implements SyncHandler {
         Map<UUID, ProgramItem> existingItems = programItemRepository.findAllById(itemIds).stream()
                 .collect(Collectors.toMap(ProgramItem::getId, Function.identity()));
 
-        List<ResourceVersion> conflicts = new ArrayList<>();
-        for (UUID itemId : itemIds) {
+        // create
+        List<UUID> createdItemIds = changes.stream()
+                .filter(change -> change.pushChange().changeKind() == CREATE)
+                .map(change -> change.pushChange().resourceId())
+                .toList();
+
+        for (UUID itemId : createdItemIds) {
             ProgramItem existing = existingItems.get(itemId);
             if (existing == null) {
                 continue;
             }
-            if (!isOwnedBy(existing, user)) {
-                throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM_ITEM + " " + itemId);
-            }
+            requireOwnedBy(existing, user);
             conflicts.add(new ResourceVersion(PROGRAM_ITEM, itemId, existing.getVersion()));
         }
+
+        // update
+        List<PushChange> updates = changes.stream()
+                .map(ParsedChange::pushChange)
+                .filter(pushChange -> pushChange.changeKind() == UPDATE)
+                .toList();
+
+        for (PushChange update : updates) {
+            UUID itemId = update.resourceId();
+            ProgramItem existing = existingItems.get(itemId);
+            if (existing == null) {
+                throw new InvalidRequestException("Program item not found: " + itemId);
+            }
+            requireOwnedBy(existing, user);
+            if (!existing.getVersion().equals(update.baseVersion())) {
+                conflicts.add(new ResourceVersion(PROGRAM_ITEM, itemId, existing.getVersion()));
+            }
+        }
+
         return conflicts;
     }
 
     @Override
     public SyncChange apply(User user, ParsedChange change) {
-        if (!(change instanceof Creation creation)) {
-            throw new IllegalArgumentException("Not a program item change: " + change.pushChange().resourceType());
+        switch (change) {
+            case Creation creation -> {
+                PushChange pushChange = creation.pushChange();
+                CreationValues parsedValues = creation.parsedValues();
+
+                Program program = findOwnedProgram(user, parsedValues.programId());
+                requireUnusedSortKey(program, parsedValues.sortKey());
+
+                ProgramItem item = programItemRepository.save(
+                        new ProgramItem(pushChange.resourceId(), program, parsedValues.sortKey(), null));
+
+                return new SyncChange(
+                        pushChange.resourceType(),
+                        pushChange.resourceId(),
+                        pushChange.changeKind(),
+                        item.getVersion(),
+                        pushChange.values());
+            }
+            case Update update -> {
+                PushChange pushChange = update.pushChange();
+                UpdateValues parsedValues = update.parsedValues();
+
+                ProgramItem item = programItemRepository.findById(pushChange.resourceId())
+                        .orElseThrow(() -> new InvalidRequestException(
+                                "Program item not found: " + pushChange.resourceId()));
+
+                // The item's own key must not count as used, so an unchanged key skips the check.
+                if (parsedValues.sortKey() != null && !parsedValues.sortKey().equals(item.getSortKey())) {
+                    requireUnusedSortKey(item.getProgram(), parsedValues.sortKey());
+                    item.changeSortKey(parsedValues.sortKey());
+                }
+                programItemRepository.flush();
+
+                return new SyncChange(
+                        pushChange.resourceType(),
+                        pushChange.resourceId(),
+                        pushChange.changeKind(),
+                        item.getVersion(),
+                        pushChange.values());
+            }
+            default -> throw new IllegalArgumentException(
+                    "Not a program item change: " + change.pushChange().resourceType());
         }
-        PushChange pushChange = creation.pushChange();
-        CreationValues parsedValues = creation.parsedValues();
-
-        Program program = findOwnedProgram(user, parsedValues.programId());
-
-        // FlushMode.AUTO
-        if (programItemRepository.existsByProgramAndSortKey(program, parsedValues.sortKey())) {
-            throw new InvalidRequestException(
-                    "Sort key already used in program " + program.getId() + ": " + parsedValues.sortKey());
-        }
-
-        ProgramItem item = programItemRepository.save(
-                new ProgramItem(pushChange.resourceId(), program, parsedValues.sortKey(), null));
-
-        return new SyncChange(
-                pushChange.resourceType(),
-                pushChange.resourceId(),
-                pushChange.changeKind(),
-                item.getVersion(),
-                pushChange.values());
     }
 
     /** Returns the user's program, including one created earlier in the same operation. */
@@ -130,6 +197,14 @@ class ProgramItemSyncHandler implements SyncHandler {
             throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
         }
         return program;
+    }
+
+    private void requireUnusedSortKey(Program program, String sortKey) {
+        // FlushMode.AUTO, 같은 프로그램에서 키 겹치는지 검사
+        if (programItemRepository.existsByProgramAndSortKey(program, sortKey)) {
+            throw new InvalidRequestException(
+                    "Sort key already used in program " + program.getId() + ": " + sortKey);
+        }
     }
 
     @Override
@@ -143,6 +218,12 @@ class ProgramItemSyncHandler implements SyncHandler {
                         item.getVersion(),
                         new ProgramItemState(item.getProgram().getId(), item.getSortKey())))
                 .toList();
+    }
+
+    private static void requireOwnedBy(ProgramItem item, User user) {
+        if (!isOwnedBy(item, user)) {
+            throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM_ITEM + " " + item.getId());
+        }
     }
 
     private static boolean isOwnedBy(ProgramItem item, User user) {

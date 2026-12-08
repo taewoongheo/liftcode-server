@@ -1,6 +1,6 @@
 # Sync push: create a program item
 
-**Status.** Describes the create that the tests in `SyncPushProgramItemCreateTest`, `SyncPushProgramItemCreateValidationTest`, and `SyncPullTest` cover. Updating and deleting program items are not supported yet.
+**Status.** Describes the create that the tests in `SyncPushProgramItemCreateTest`, `SyncPushProgramItemCreateValidationTest`, and `SyncPullTest` cover. Updates are described in `sync-push-program-item-update.md`. Deleting program items is not supported yet.
 
 ## Request
 

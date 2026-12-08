@@ -1,0 +1,85 @@
+# Sync push: update a program item
+
+**Status.** Describes the update that the tests in `SyncPushProgramItemUpdateTest` and `SyncPushProgramItemUpdateValidationTest` cover. An update moves an item within its program. Deleting program items is not supported yet.
+
+## Request
+
+Updates use the same endpoint and request shape as creates: `POST /sync/{userId}`.
+
+```json
+{
+  "deviceId": "6f1c2a7e-3b4d-4c5e-9f60-718293a4b5c6",
+  "operations": [
+    {
+      "operationId": "c5d4e3f2-a1b0-4c9d-8e7f-6a5b4c3d2e1f",
+      "occurredAt": "2026-12-08T10:00:00Z",
+      "changes": [
+        {
+          "resourceType": "PROGRAM_ITEM",
+          "resourceId": "0b7f3d52-8c1e-4f6a-9d2b-3e4c5a6b7c8d",
+          "changeKind": "UPDATE",
+          "baseVersion": 0,
+          "values": { "sortKey": "k0" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Value for an update |
+|---|---|
+| `resourceType` | `PROGRAM_ITEM` |
+| `resourceId` | The ID of an item that exists on the server |
+| `changeKind` | `UPDATE` |
+| `baseVersion` | The item's server version that the client last received. The first version is 0. |
+| `values` | Only the fields that changed |
+
+## Values
+
+| Key | Type | Sent when |
+|---|---|---|
+| `sortKey` | string | The user moves the item within its program |
+
+The client generates the new key at a random point between the keys of the item's new neighbors, as for a create (see "Fractional indexing for ordered items" in `SCHEMA_CHANGES.md`). Moving an item changes only that item. The program and the other items keep their keys and versions.
+
+The server rejects the request with 400 when:
+
+- `sortKey` is `null` or not a canonical fractional index.
+- `values` is empty (`{}`) or missing.
+- a key is not in the table above. This includes `programId`: an item cannot move to another program.
+
+## Server processing
+
+1. If the operation ID was already applied, return the stored result.
+2. Reject the request with 400 if `baseVersion` is missing, the values are invalid, the operation changes the same item more than once, the item does not exist, or it belongs to another user.
+3. If `baseVersion` differs from the item's current version, apply nothing and respond with `CONFLICT` and the current version, as program updates do.
+4. Otherwise, if `sortKey` differs from the item's key, reject the request with 400 when another item in the program uses the new key. Changes applied earlier in the same operation count, so an item can take a key that an earlier change in the operation moved another item away from, but not one that a later change frees. The item's own current key does not count as used.
+5. Change the key. The item's version increases by 1 only when the key changes. An update to the current key is still `APPLIED` and recorded, with the version unchanged.
+6. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and `values` as the client sent them.
+
+A duplicate key in step 4 fails the whole push with 400, as for creates.
+
+## Response
+
+```json
+{
+  "results": [
+    {
+      "operationId": "c5d4e3f2-a1b0-4c9d-8e7f-6a5b4c3d2e1f",
+      "status": "APPLIED",
+      "sequence": 52,
+      "resources": [
+        { "resourceType": "PROGRAM_ITEM", "resourceId": "0b7f3d52-8c1e-4f6a-9d2b-3e4c5a6b7c8d", "version": 1 }
+      ]
+    }
+  ]
+}
+```
+
+Pull returns the item's state with the new key, in the shape described in `sync-push-program-item-create.md`.
+
+## Differences from the current client
+
+- The client sends a reorder as a program update with the whole `itemList`, and renumbers every item's integer `position`. The server takes one `PROGRAM_ITEM` update for the moved item only.
+- The client changes an item's workout in the same `itemList`. The server does not accept `workoutId` yet.
