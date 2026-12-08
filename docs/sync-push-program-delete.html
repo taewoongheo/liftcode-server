@@ -276,7 +276,7 @@
 
 <h2 id="selection">10. Later: the selected program</h2>
 <p>In Supabase the selection was <code>program_state.active_program_run_id</code>, and the client cleared it with its own change in the delete operation. This server keeps it in <code>users.program_id</code>, a foreign key to <code>programs</code> with no <code>ON DELETE</code> action, and the client cannot send a change for it. So the server has to clear it, or the delete fails.</p>
-<p>No code sets <code>users.program_id</code> yet, so the failure cannot happen today. Decide this when program selection is synced (todo item 9).</p>
+<p>No code sets <code>users.program_id</code> yet, so the failure cannot happen today. Decide this when program selection is synced (todo item 7).</p>
 <table>
   <tr><th>Option</th><th>Effect</th></tr>
   <tr>

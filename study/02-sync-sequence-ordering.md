@@ -74,3 +74,63 @@ Hibernate's `SEQUENCE` strategy defaults to `allocationSize = 50`. Each server i
 The lock cannot prevent this because the numbers were assigned out of time order. Use `IDENTITY`, or `SEQUENCE` with `allocationSize = 1`, so the database assigns each value when the row is inserted.
 
 `IDENTITY` makes Hibernate insert immediately on `persist()` and disables JDBC batch inserts. This cost is acceptable because each push writes one change log row.
+
+## Update (2026-12-08): the lock as implemented
+
+Pull was implemented with the second option, locking the `users` row. The code below is from branch `feat/program-pull-sync` before it was committed (based on `7f8b415`).
+
+```java
+public interface UserRepository extends JpaRepository<User, UUID> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)   // select ... for update
+    Optional<User> findForUpdateById(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)    // select ... for share
+    Optional<User> findForShareById(UUID id);
+}
+```
+
+Spring Data ignores the words between `find` and `By`, so both methods run `findById`'s query. The `@Lock` annotation adds the lock, and the name only says which one. A plain `findById` stays unlocked.
+
+Both operations take the lock in their first query:
+
+```java
+@Transactional
+public PushResponse push(UUID userId, PushRequest request) {
+    User user = userRepository.findForUpdateById(userId).orElseThrow(...);
+    // check operation_id, compare versions, apply changes, insert the change log row
+}
+
+@Transactional
+public PullResponse pull(UUID userId, PullRequest request) {
+    // validate the request
+    User user = userRepository.findForShareById(userId).orElseThrow(...);
+    // record the device cursor, then read the change log and the program rows with plain selects
+}
+```
+
+### Why the lock is on `users`, which neither operation changes
+
+The lock protects the user's change log and resource rows, but it cannot be placed on them:
+
+- A row lock covers only rows that already exist. Push inserts a new change log row, and PostgreSQL has no gap locks, so locking the existing rows does not stop the insert.
+- Pull learns which programs to read only after reading the log, and a deleted program has no row left to lock.
+
+The lock target therefore has to exist before either operation starts, be one per user, and be cheap for both to reach. The `users` row meets all three. It works like the door of a room: the door is locked, not each item inside.
+
+### Why pull waits even though it reads the change log without a lock
+
+Row locks do not block plain reads. Under MVCC, a plain `select` reads the last committed version without waiting. Pull waits because its transaction runs its queries in order:
+
+```
+1. select ... from users where id = ? for share    -- waits here while a push holds "for update"
+2. select ... from sync_change_log where ...       -- starts only after 1 returns
+3. select ... from programs where id in (...)
+```
+
+Push likewise stops at its first query while a pull holds the shared lock, so no push can commit between steps 2 and 3.
+
+This holds only if:
+
+1. The lock is the first query. Taking it after reading the log leaves a gap for a push to commit.
+2. Every code path that writes the change log or resource rows takes the same lock. Today that is only push. A future endpoint that edits programs directly must take the lock too.

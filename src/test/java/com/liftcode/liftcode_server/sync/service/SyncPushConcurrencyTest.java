@@ -1,10 +1,10 @@
 package com.liftcode.liftcode_server.sync.service;
 
-import com.liftcode.liftcode_server.sync.dto.PushChange;
-import com.liftcode.liftcode_server.sync.dto.PushOperation;
-import com.liftcode.liftcode_server.sync.dto.PushRequest;
-import com.liftcode.liftcode_server.sync.dto.PushResponse;
-import com.liftcode.liftcode_server.sync.dto.PushResult;
+import com.liftcode.liftcode_server.sync.dto.push.PushChange;
+import com.liftcode.liftcode_server.sync.dto.push.PushOperation;
+import com.liftcode.liftcode_server.sync.dto.push.PushRequest;
+import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
+import com.liftcode.liftcode_server.sync.dto.push.PushResult;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -28,8 +28,8 @@ import java.util.concurrent.Future;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
-import static com.liftcode.liftcode_server.sync.dto.PushStatus.APPLIED;
-import static com.liftcode.liftcode_server.sync.dto.PushStatus.CONFLICT;
+import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.APPLIED;
+import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.CONFLICT;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;

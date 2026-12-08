@@ -2,15 +2,18 @@ package com.liftcode.liftcode_server.sync.service;
 
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
-import com.liftcode.liftcode_server.sync.dto.PushChange;
-import com.liftcode.liftcode_server.sync.dto.ResourceVersion;
+import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
+import com.liftcode.liftcode_server.sync.dto.push.PushChange;
+import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
- * Handles the pushed changes of one resource type. {@link SyncService} calls every method
- * inside its transaction, and passes only the changes this handler parsed.
+ * Handles one resource type for sync: parses and applies its pushed changes, and reads its
+ * current states for pull. {@link SyncService} calls every method inside its transaction,
+ * and passes only the changes this handler parsed.
  */
 interface SyncHandler {
 
@@ -28,4 +31,10 @@ interface SyncHandler {
 
     /** Applies one change and returns the entry to record in the change log. */
     SyncChange apply(User user, ParsedChange change);
+
+    /**
+     * Returns the current state of each listed resource that the user still has.
+     * A deleted or missing ID is left out, and {@link SyncService} builds its state from the change log.
+     */
+    List<PullResource> readStates(User user, List<UUID> resourceIds);
 }

@@ -76,11 +76,11 @@ Reset a customization by deleting its scheme. Resolve an exercise override first
 - Sync each server row as its own resource with its own ID and version. A workout, each of its exercises, and each of its sets are separate resources, as are program items. Replace the aggregate workout payload (`exerciseList`, `setLists`) and the program `removedItemIds` field with one change per row.
 - A push change carries the resource type, resource ID, change kind, base version, and values. An update sends only the changed fields. A delete sends no values. Resource types, change kinds, and push result statuses use uppercase constant names, such as `WORKOUT_SET`, `UPDATE`, and `APPLIED`. The client currently sends and expects lowercase values, such as `program`, `create`, and `applied`.
 - The server records each applied operation in `sync_change_log`. Its server-assigned `sequence` is the pull cursor. Retrying an operation with the same `operationId` applies it once.
-- Pull returns operations in sequence order and no longer returns `resources`. Each change carries the resource type, resource ID, change kind, resulting version, and the values the server applied. Apply the changes in order.
+- Pull returns operations in sequence order and, as before, `resources`: one current state for each resource those operations changed. Each change carries the resource type, resource ID, change kind, resulting version, and the values the server applied. Apply the states in `resources`. Use the operations to acknowledge queued operations and to find the fields the server changed.
 - When a resource has unsent local changes, treat the keys of each pulled change's values as the fields the server changed. Remove the `logicalFields` expansion of nested payloads.
-- Record row deletions in `sync_tombstones` by user, resource type, and resource ID.
+- Record a row deletion only as a `DELETE` change in `sync_change_log`. There is no tombstone table. Pull reports a deleted resource from its `DELETE` change, with no `state`.
 - Every synced row has a UUID resource ID. Workouts and other user-created rows use random UUIDs. Rows that must be unique per key, such as rest timer overrides and equipment configurations, use deterministic UUIDs.
-- The following remain to be decided: whether deleting a parent records a tombstone for each child, and how to handle a change that references a deleted parent or a duplicate sort key.
+- The following remain to be decided: whether deleting a parent records a `DELETE` change for each child, and how to handle a change that references a deleted parent or a duplicate sort key.
 
 ## Server versions
 

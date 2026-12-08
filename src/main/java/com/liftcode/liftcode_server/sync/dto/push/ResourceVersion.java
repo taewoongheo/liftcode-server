@@ -1,4 +1,4 @@
-package com.liftcode.liftcode_server.sync.dto;
+package com.liftcode.liftcode_server.sync.dto.push;
 
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
 

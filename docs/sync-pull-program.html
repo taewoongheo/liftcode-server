@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sync pull spec: programs</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d1f23; --muted: #5d6470; --line: #e3e6ea;
+    --code-bg: #f5f6f8; --accent: #2f6fde; --ok: #1f8a4c; --warn: #b26a00; --bad: #c2362f;
+    --chip-bg: #eef3fc; --decide-bg: #fdf3e3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17191c; --fg: #e6e8eb; --muted: #9aa1ab; --line: #2d3137;
+      --code-bg: #1f2226; --accent: #7aa7ff; --ok: #5cc98a; --warn: #f0b354; --bad: #ff7b72;
+      --chip-bg: #222a38; --decide-bg: #33291a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 48px 24px 96px; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 8px; }
+  h2 { font-size: 19px; margin: 48px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 28px 0 8px; }
+  p, li { color: var(--fg); }
+  .lede { color: var(--muted); margin: 0 0 24px; }
+  code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; margin: 12px 0; }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td code { white-space: nowrap; }
+  .chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--chip-bg); color: var(--accent); }
+  .chip.decide { background: var(--decide-bg); color: var(--warn); }
+  .note { border-left: 3px solid var(--accent); padding: 8px 14px; margin: 16px 0; background: var(--code-bg); border-radius: 0 6px 6px 0; }
+  .note.warn { border-color: var(--warn); }
+  .note p { margin: 4px 0; }
+  ol.steps > li { margin-bottom: 10px; }
+  .muted { color: var(--muted); }
+  nav ol { columns: 2; padding-left: 20px; margin: 0; }
+  nav { margin: 0 0 8px; font-size: 14px; }
+  nav a { color: var(--accent); text-decoration: none; }
+  .bad { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Sync pull spec: programs</h1>
+<p class="lede">How a device asks the server for the changes made after its last pull, and what the server returns. The response shape follows what the client already parses, and the processing follows the Supabase <code>pull_sync_operations</code> function. Two choices are left, because this server has no initial sync and left the pull lock open (<a href="#consistency">section 7</a> and <a href="#device">section 8</a>). The endpoint and type names are proposals.</p>
+
+<nav>
+  <ol>
+    <li><a href="#scope">Scope</a></li>
+    <li><a href="#request">Request</a></li>
+    <li><a href="#response">Response</a></li>
+    <li><a href="#processing">Server processing</a></li>
+    <li><a href="#states">Resource states</a></li>
+    <li><a href="#errors">Errors</a></li>
+    <li><a href="#consistency">Decision: one consistent read</a></li>
+    <li><a href="#device">Decision: the device cursor</a></li>
+    <li><a href="#client-diff">Differences from the current client</a></li>
+    <li><a href="#supabase">What is not taken from Supabase</a></li>
+    <li><a href="#code">Code to change</a></li>
+    <li><a href="#tests">Tests to write</a></li>
+  </ol>
+</nav>
+
+<h2 id="scope">1. Scope</h2>
+<table>
+  <tr><th>Covered</th><th>Not covered yet</th></tr>
+  <tr>
+    <td>
+      Returning the user's change log entries after a sequence<br>
+      Returning the current state of each <code>PROGRAM</code> those entries changed, including deleted programs
+    </td>
+    <td>
+      Other resource types. Each new handler adds its own state.<br>
+      Initial sync (the first full download)<br>
+      Acknowledgement (<code>ackOnly</code>) and pruning the change log<br>
+      Authentication. The user comes from the path, as in push.
+    </td>
+  </tr>
+</table>
+
+<h2 id="request">2. Request <span class="chip">Proposed</span></h2>
+<p><code>POST /sync/{userId}/pull</code>. The body is what the client already sends.</p>
+<pre><code>{
+  "deviceId": "2423f517-3d19-4846-9579-db7279d4c9d7",
+  "afterSequence": 50
+}</code></pre>
+<table>
+  <tr><th>Field</th><th>Meaning</th></tr>
+  <tr><td><code>deviceId</code></td><td>Required. The device that pulls. Its own operations come back too, so it can drop queued operations whose push response it never received.</td></tr>
+  <tr><td><code>afterSequence</code></td><td>Required, 0 or more. The last sequence the device has applied. 0 returns the whole history.</td></tr>
+</table>
+<p class="muted">POST matches the body the client sends, and fits if pull records the device cursor (<a href="#device">section 8</a>). If pull stays read-only, <code>GET</code> with query parameters works too.</p>
+
+<h2 id="response">3. Response</h2>
+<p>The device last pulled at sequence 50. Since then, another device renamed program A (sequence 51), this device created program B (sequence 52), and another device deleted program A (sequence 53).</p>
+<pre><code>{
+  "lastSequence": 53,
+  "operations": [
+    {
+      "sequence": 51,
+      "operationId": "a3b2c1d0-e9f8-4a7b-8c6d-5e4f3a2b1c0d",
+      "deviceId": "6f1c2a7e-3b4d-4c5e-9f60-718293a4b5c6",
+      "occurredAt": "2026-12-06T09:00:00Z",
+      "changes": [
+        { "resourceType": "PROGRAM", "resourceId": "63ff8b05-…", "changeKind": "UPDATE", "version": 2, "values": { "name": "Upper / Lower" } }
+      ]
+    },
+    {
+      "sequence": 52,
+      "operationId": "0d4e5f6a-1b2c-4d3e-8f9a-0b1c2d3e4f5a",
+      "deviceId": "2423f517-3d19-4846-9579-db7279d4c9d7",
+      "occurredAt": "2026-12-06T09:30:00Z",
+      "changes": [
+        { "resourceType": "PROGRAM", "resourceId": "e926299e-…", "changeKind": "CREATE", "version": 0, "values": { "name": "Full Body", "progressStartedAt": "2026-12-06T09:30:00Z" } }
+      ]
+    },
+    {
+      "sequence": 53,
+      "operationId": "0b6f2c1e-8d4a-4f3b-9e7c-5a1d2b3c4e5f",
+      "deviceId": "6f1c2a7e-3b4d-4c5e-9f60-718293a4b5c6",
+      "occurredAt": "2026-12-06T10:00:00Z",
+      "changes": [
+        { "resourceType": "PROGRAM", "resourceId": "63ff8b05-…", "changeKind": "DELETE", "version": 3, "values": null }
+      ]
+    }
+  ],
+  "resources": [
+    { "resourceType": "PROGRAM", "resourceId": "63ff8b05-…", "version": 3, "deletedAt": "2026-12-06T10:00:00Z" },
+    { "resourceType": "PROGRAM", "resourceId": "e926299e-…", "version": 0, "deletedAt": null,
+      "state": { "name": "Full Body", "progressStartedAt": "2026-12-06T09:30:00Z" } }
+  ]
+}</code></pre>
+
+<table>
+  <tr><th>Field</th><th>Rule</th></tr>
+  <tr><td><code>operations</code></td><td>Every change log entry of the user after <code>afterSequence</code>, in sequence order. Each <code>changes</code> list is the <code>SyncChange</code> list stored by push, unchanged. Operations from every device are included, this one too.</td></tr>
+  <tr><td><code>resources</code></td><td>Exactly one current state for each resource that appears in <code>operations</code>, and no others. Ordered by the first operation that changed it (<a href="#states">section 5</a>).</td></tr>
+  <tr><td><code>lastSequence</code></td><td>The sequence of the last operation, or <code>afterSequence</code> when there are none.</td></tr>
+</table>
+<p>There is no page limit, as in Supabase. Every deleted program in the result then has its <code>DELETE</code> entry in the same result, which <a href="#states">section 5</a> relies on.</p>
+
+<h3>Nothing new</h3>
+<pre><code>{ "lastSequence": 53, "operations": [], "resources": [] }</code></pre>
+
+<h2 id="processing">4. Server processing</h2>
+<ol class="steps">
+  <li><strong>Validate the request.</strong> Reject with 400 a missing <code>deviceId</code>, a missing or negative <code>afterSequence</code>, and an <code>afterSequence</code> greater than the user's latest sequence. Supabase rejects the last one too, since such a cursor did not come from this user's log.</li>
+  <li><strong>Make the reads consistent</strong> (<a href="#consistency">section 7</a>).</li>
+  <li><strong>Record the device cursor</strong>, if that is decided (<a href="#device">section 8</a>).</li>
+  <li><strong>Read the operations:</strong> the user's change log entries with a sequence greater than <code>afterSequence</code>, in sequence order. The <code>(user_id, sequence)</code> index already exists.</li>
+  <li><strong>Collect the changed resources</strong> in the order they first appear, once each.</li>
+  <li><strong>Read their states</strong> through each resource type's handler (<a href="#states">section 5</a>).</li>
+  <li><strong>Return</strong> the operations, the states, and <code>lastSequence</code>.</li>
+</ol>
+
+<h2 id="states">5. Resource states</h2>
+<table>
+  <tr><th>Case</th><th>State returned</th></tr>
+  <tr>
+    <td>The program row exists</td>
+    <td><code>version</code> from the row, <code>deletedAt: null</code>, and <code>state</code> with the stored fields: <code>name</code> and <code>progressStartedAt</code>.</td>
+  </tr>
+  <tr>
+    <td>No row, and a <code>DELETE</code> for it in the operations</td>
+    <td><code>version</code> from the <code>DELETE</code> change, <code>deletedAt</code> from that operation's <code>occurredAt</code>, and no <code>state</code>. This replaces Supabase's tombstone (<code>docs/sync-push-program-delete.html</code>).</td>
+  </tr>
+  <tr>
+    <td>No row, and no <code>DELETE</code> in the operations</td>
+    <td>Cannot happen when the reads are consistent: once a program is deleted, push accepts no more changes to it, so its last change is the <code>DELETE</code>. Treat it as a server error.</td>
+  </tr>
+</table>
+<p>A program changed several times in the range gets one state, the current one. A program created and then deleted in the range gets only the deleted state. The client checks both (<code>pull/parse-response.ts</code>).</p>
+<p>Reading the rows belongs to each handler, as parsing and applying do. The deleted state does not depend on the resource type, so <code>SyncService</code> can build it from the operations.</p>
+
+<h2 id="errors">6. Errors</h2>
+<p>All return 400 with <code>{"code": "INVALID_REQUEST", "message": ..., "timestamp": ...}</code>.</p>
+<table>
+  <tr><th>Case</th><th>Message, for example</th></tr>
+  <tr><td><code>deviceId</code> missing</td><td><code>Missing field 'deviceId'</code></td></tr>
+  <tr><td><code>afterSequence</code> missing or negative</td><td><code>Field 'afterSequence' must be 0 or more</code></td></tr>
+  <tr><td><code>afterSequence</code> after the user's latest sequence</td><td><code>Pull cursor is after the latest sequence: 99</code></td></tr>
+</table>
+<p>A missing user returns 500, as in push (todo item 3).</p>
+
+<h2 id="consistency">7. Decision: one consistent read <span class="chip decide">Decide</span></h2>
+<p>Todo item 2 left this for pull. Pull reads the change log and then the program rows in separate queries. Under PostgreSQL's default isolation, each query sees whatever has committed when it runs, so a push can commit between them:</p>
+<ol class="steps">
+  <li>Pull reads the operations after 50 and gets up to 52, including an update of program A.</li>
+  <li>A push that deletes program A commits as sequence 53.</li>
+  <li>Pull reads program A's row and finds none. The <code>DELETE</code> is not in its operations, so it has <span class="bad">no state to return</span> for A.</li>
+</ol>
+<p>The same gap with an update returns a state newer than the operations, which the client then merges against the wrong operations. Push already locks the user's row with <code>PESSIMISTIC_WRITE</code>, and Supabase took the same lock in shared mode during pull.</p>
+<table>
+  <tr><th>Option</th><th>Effect</th></tr>
+  <tr>
+    <td><strong>A. Shared lock on the user row</strong></td>
+    <td>Lock the user with <code>PESSIMISTIC_READ</code> (<code>FOR SHARE</code>) before reading. A pull waits for an unfinished push of the same user, and a push waits for an unfinished pull. Pulls do not wait for each other. This is what Supabase did.</td>
+  </tr>
+  <tr>
+    <td><strong>B. One snapshot</strong></td>
+    <td>Run pull in <code>@Transactional(isolation = Isolation.REPEATABLE_READ)</code>. Every query sees the database as of the first query, so an unfinished push is simply not seen. Nothing waits. If pull also writes the device cursor (<a href="#device">section 8</a>), two pulls of the same device at the same moment can fail with a serialization error, and the client retries.</td>
+  </tr>
+</table>
+
+<h2 id="device">8. Decision: the device cursor <span class="chip decide">Decide</span></h2>
+<p>Supabase kept one row per device in <code>sync_device_states</code> with the last pulled sequence and when the device was last seen. Initial sync created the row, and pull refused a device without one. It used the rows to reject a cursor that went backwards and to decide which change log entries every active device had received, before pruning them. This server already has the <code>SyncDeviceState</code> entity, unused, but has no initial sync to create the row.</p>
+<table>
+  <tr><th>Option</th><th>Effect</th></tr>
+  <tr>
+    <td><strong>A. Later</strong></td>
+    <td>Pull reads only and keeps no per-device data. A cursor that goes backwards is accepted and returns entries the device already has, which it applies again. Add the device rows with initial sync and pruning, which need them.</td>
+  </tr>
+  <tr>
+    <td><strong>B. Now</strong></td>
+    <td>
+      Create the row on the device's first pull, then call <code>markPulled(afterSequence, now)</code> on each pull. Store <code>afterSequence</code>, the position the device has applied, not <code>lastSequence</code>, since the response may never arrive.<br>
+      A cursor that goes backwards is rejected. The data for pruning starts to accumulate.<br>
+      <code>markPulled</code> throws <code>IllegalArgumentException</code>, which returns 500, so it needs to become a 400. "First pull creates the row" differs from Supabase and needs a second look when initial sync is added.
+    </td>
+  </tr>
+</table>
+
+<h2 id="client-diff">9. Differences from the current client</h2>
+<table>
+  <tr><th>Client</th><th>This server</th></tr>
+  <tr><td>Calls the Supabase function <code>pull_sync_operations</code></td><td><code>POST /sync/{userId}/pull</code></td></tr>
+  <tr><td>Requires every <code>version</code> to be 1 or more</td><td>The first version is 0, as in push.</td></tr>
+  <tr><td>Program state is <code>{name, trainingMode, itemList}</code></td><td><code>{name, progressStartedAt}</code>. Items will come as their own <code>PROGRAM_ITEM</code> resource.</td></tr>
+  <tr><td>Lowercase values such as <code>program</code> and <code>delete</code></td><td>Uppercase, as in push.</td></tr>
+  <tr><td>Requires initial sync before the first pull</td><td>No initial sync yet. A pull from 0 returns the whole history, which can stand in for it while the history is small.</td></tr>
+  <tr><td>Sends <code>ackOnly: true</code> to the same function after applying a pull</td><td>Not supported. Depending on whether the request mapper ignores unknown fields, the server either runs a normal pull or rejects the request with 400. The client ignores both the response and a failure of this call (<code>pull/client.ts</code>), so nothing breaks.</td></tr>
+</table>
+
+<h2 id="supabase">10. What is not taken from Supabase</h2>
+<table>
+  <tr><th>Supabase</th><th>Here</th></tr>
+  <tr><td>Tombstones for deleted resources</td><td>The <code>DELETE</code> entry in the change log (<a href="#states">section 5</a>).</td></tr>
+  <tr><td>Drops the device's own changes to a resource that has no state left</td><td>Not needed. Every changed resource in the result has a state, from its row or its <code>DELETE</code>.</td></tr>
+  <tr><td>Device rows, the 90-day window, and "device requires initial sync"</td><td><a href="#device">Section 8</a></td></tr>
+  <tr><td><code>ackOnly</code> and pruning</td><td>Later</td></tr>
+</table>
+
+<h2 id="code">11. Code to change</h2>
+<table>
+  <tr><th>Where</th><th>Change</th></tr>
+  <tr><td><code>sync/dto</code> <span class="chip">Proposed</span></td><td><code>PullRequest(UUID deviceId, Long afterSequence)</code>, <code>PullResponse(long lastSequence, List&lt;PullOperation&gt; operations, List&lt;ResourceState&gt; resources)</code>, <code>PullOperation(long sequence, UUID operationId, UUID deviceId, Instant occurredAt, List&lt;SyncChange&gt; changes)</code>, and <code>ResourceState(SyncResourceType resourceType, UUID resourceId, int version, Instant deletedAt, Object state)</code>. Leave <code>state</code> out of the JSON when it is null, so a deleted resource has no <code>state</code> key.</td></tr>
+  <tr><td><code>SyncController</code></td><td>Add the pull endpoint.</td></tr>
+  <tr><td><code>SyncChangeLogRepository</code></td><td>A query for the user's entries after a sequence in sequence order, such as <code>findByUserAndSequenceGreaterThanOrderBySequenceAsc</code>, and one for the user's latest sequence.</td></tr>
+  <tr><td><code>SyncHandler</code></td><td>Add a method that returns the states of the resources that still exist, for example <code>List&lt;ResourceState&gt; readStates(User user, List&lt;UUID&gt; resourceIds)</code>. A missing ID is left out.</td></tr>
+  <tr><td><code>ProgramSyncHandler</code></td><td>Implement it: load the user's programs with those IDs in one query and map each to a state with a record such as <code>ProgramState(String name, Instant progressStartedAt)</code>.</td></tr>
+  <tr><td><code>SyncService.pull</code></td><td>Steps in <a href="#processing">section 4</a>. Build the deleted states from the <code>DELETE</code> changes, and fail with a server error when a resource has neither a row nor a <code>DELETE</code>.</td></tr>
+  <tr><td><code>todo.md</code></td><td>Remove item 2 (the pull lock) and item 8 (pull returns <code>DELETE</code> entries) once done.</td></tr>
+</table>
+
+<h2 id="tests">12. Tests to write</h2>
+<table>
+  <tr><th>Case</th><th>Expected</th></tr>
+  <tr><td>No entries after the cursor</td><td>Empty <code>operations</code> and <code>resources</code>, <code>lastSequence</code> equal to <code>afterSequence</code>.</td></tr>
+  <tr><td>Entries after the cursor</td><td>Only entries after it, in sequence order, with the stored changes. <code>lastSequence</code> is the last one.</td></tr>
+  <tr><td>Another user's entries</td><td>Not included.</td></tr>
+  <tr><td>The device's own operation</td><td>Included, with its <code>operationId</code> and <code>deviceId</code>.</td></tr>
+  <tr><td>A program created and then updated</td><td>Two operations, one state with the current name and version.</td></tr>
+  <tr><td>A deleted program</td><td>A state with the <code>DELETE</code>'s version, <code>deletedAt</code> equal to its <code>occurredAt</code>, and no <code>state</code> key.</td></tr>
+  <tr><td>A program created and deleted after the cursor</td><td>Both operations, and only the deleted state.</td></tr>
+  <tr><td><code>afterSequence</code> of 0</td><td>The user's whole history.</td></tr>
+  <tr><td>Missing <code>deviceId</code>, missing or negative <code>afterSequence</code>, or a cursor after the latest sequence</td><td>400.</td></tr>
+  <tr><td>Section 7 and 8 choices</td><td>Depends on the choice. For example, a cursor that goes backwards is rejected with option 8B.</td></tr>
+</table>
+
+</main>
+</body>
+</html>

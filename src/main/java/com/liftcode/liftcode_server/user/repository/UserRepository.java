@@ -12,4 +12,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findForUpdateById(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    Optional<User> findForShareById(UUID id);
 }

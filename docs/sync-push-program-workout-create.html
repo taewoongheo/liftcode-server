@@ -330,7 +330,7 @@ X-User-Id: 6c1d8e2a-4b3f-4a7e-9d5c-0e2f4a6b8c1d</code></pre>
   <p><strong>Program row fields do not match.</strong> The client has <code>trainingMode</code> and the server has no column for it. The server has <code>progressStartedAt</code> and the client never sends it. Decide where each field lives before the program values are final.</p>
 </div>
 <div class="note warn">
-  <p><strong>Create on a deleted ID.</strong> If <code>sync_tombstones</code> already has the resource, decide whether the create is a conflict or a 400. With random UUIDs this only happens through a client bug.</p>
+  <p><strong>Create on a deleted ID.</strong> Deletes keep no tombstone, so a deleted program leaves no row and a create with its ID is applied again. The program restarts at version 0 while the change log already holds its <code>DELETE</code> at a higher version. Decide whether to reject this. With random UUIDs this only happens through a client bug.</p>
 </div>
 <div class="note warn">
   <p><strong>Device registration.</strong> Decide whether push creates the <code>SyncDeviceState</code> row for an unknown <code>deviceId</code> or rejects the request until the device is initialized.</p>

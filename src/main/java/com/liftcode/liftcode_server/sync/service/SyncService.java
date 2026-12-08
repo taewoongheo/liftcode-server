@@ -1,20 +1,32 @@
 package com.liftcode.liftcode_server.sync.service;
 
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
+import com.liftcode.liftcode_server.sync.domain.DeviceStateId;
 import com.liftcode.liftcode_server.sync.domain.SyncChangeLog;
+import com.liftcode.liftcode_server.sync.domain.SyncDeviceState;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
-import com.liftcode.liftcode_server.sync.dto.*;
+import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
+import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
+import com.liftcode.liftcode_server.sync.dto.pull.PullRequest;
+import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
+import com.liftcode.liftcode_server.sync.dto.pull.PullResponse;
+import com.liftcode.liftcode_server.sync.dto.push.*;
 import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
+import com.liftcode.liftcode_server.sync.repository.SyncDeviceStateRepository;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,8 +35,9 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import static com.liftcode.liftcode_server.sync.dto.PushStatus.APPLIED;
-import static com.liftcode.liftcode_server.sync.dto.PushStatus.CONFLICT;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
+import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.APPLIED;
+import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.CONFLICT;
 
 @Slf4j
 @Service
@@ -32,13 +45,16 @@ import static com.liftcode.liftcode_server.sync.dto.PushStatus.CONFLICT;
 public class SyncService {
 
     private final SyncChangeLogRepository syncChangeLogRepository;
+    private final SyncDeviceStateRepository syncDeviceStateRepository;
     private final UserRepository userRepository;
     private final Map<SyncResourceType, SyncHandler> handlers;
 
     SyncService(SyncChangeLogRepository syncChangeLogRepository,
+                       SyncDeviceStateRepository syncDeviceStateRepository,
                        UserRepository userRepository,
                        List<SyncHandler> handlers) {
         this.syncChangeLogRepository = syncChangeLogRepository;
+        this.syncDeviceStateRepository = syncDeviceStateRepository;
         this.userRepository = userRepository;
         this.handlers = handlers.stream()
                 .collect(Collectors.toMap(SyncHandler::resourceType, Function.identity()));
@@ -74,6 +90,121 @@ public class SyncService {
         }
 
         return new PushResponse(results);
+    }
+
+    @Transactional
+    public PullResponse pull(UUID userId, PullRequest request) {
+        UUID deviceId = request.deviceId();
+        Long afterSequence = request.afterSequence();
+        if (deviceId == null) {
+            throw new InvalidRequestException("Device ID is required");
+        }
+        if (afterSequence == null || afterSequence < 0) {
+            throw new InvalidRequestException("After sequence must be zero or greater: " + afterSequence);
+        }
+
+        // push 는 같은 락을 배타 모드로 잡으므로, 이 pull 이 끝날 때까지 커밋하지 못한다.
+        User user = userRepository.findForShareById(userId).orElseThrow(
+                () -> new IllegalStateException("User not found: " + userId));
+
+        if (afterSequence > syncChangeLogRepository.findLatestSequence(user)) {
+            throw new InvalidRequestException("After sequence is ahead of the change log: " + afterSequence);
+        }
+
+        recordPulledSequence(user, deviceId, afterSequence);
+
+        List<SyncChangeLog> pullSyncChangeLogs = syncChangeLogRepository.findPullSequences(user, afterSequence);
+        List<PullOperation> operations = pullSyncChangeLogs.stream()
+                .map(SyncService::toPullOperation)
+                .toList();
+        long lastSequence = pullSyncChangeLogs.isEmpty()
+                ? afterSequence
+                : pullSyncChangeLogs.getLast().getSequence();
+
+        return new PullResponse(lastSequence, operations, readResources(user, pullSyncChangeLogs));
+    }
+
+    /** Creates the device's state on its first pull, and rejects a cursor that moved backwards. */
+    private void recordPulledSequence(User user, UUID deviceId, long afterSequence) {
+        Instant now = Instant.now();
+        DeviceStateId deviceStateId = new DeviceStateId(user.getId(), deviceId);
+        SyncDeviceState deviceState = syncDeviceStateRepository.findById(deviceStateId)
+                .orElseGet(() -> syncDeviceStateRepository.save(new SyncDeviceState(deviceStateId, user, null, now)));
+
+        try {
+            deviceState.markPulled(afterSequence, now);
+        } catch (IllegalArgumentException e) {
+            throw new InvalidRequestException(
+                    "After sequence is behind the device's last pull: " + afterSequence);
+        }
+    }
+
+    private static PullOperation toPullOperation(SyncChangeLog changeLog) {
+        List<PullChange> changes = changeLog.getChanges().stream()
+                .map(change -> new PullChange(
+                        change.resourceType(),
+                        change.resourceId(),
+                        change.changeKind(),
+                        change.version(),
+                        change.values()))
+                .toList();
+
+        return new PullOperation(
+                changeLog.getSequence(),
+                changeLog.getOperationId(),
+                changeLog.getDeviceId(),
+                changeLog.getOccurredAt(),
+                changes);
+    }
+
+    /**
+     * Returns one current state for each resource the entries changed, in the order they first appear.
+     * A resource that still exists gets its stored state from its handler. A deleted one gets its
+     * state from its last {@code DELETE} in the entries, since deletes keep no tombstone.
+     */
+    private List<PullResource> readResources(User user, List<SyncChangeLog> changeLogs) {
+        Set<ResourceKey> changedResources = new LinkedHashSet<>();
+        Map<ResourceKey, PullResource> deletedStates = new HashMap<>();
+
+        for (SyncChangeLog changeLog : changeLogs) {
+            for (SyncChange change : changeLog.getChanges()) {
+                ResourceKey key = new ResourceKey(change.resourceType(), change.resourceId());
+                changedResources.add(key);
+                if (change.changeKind() == DELETE) {
+                    deletedStates.put(key, PullResource.deleted(
+                            change.resourceType(), change.resourceId(), change.version(), changeLog.getOccurredAt()));
+                }
+            }
+        }
+
+        Map<SyncResourceType, List<UUID>> idsByType = changedResources.stream()
+                .collect(Collectors.groupingBy(
+                        ResourceKey::resourceType,
+                        LinkedHashMap::new,
+                        Collectors.mapping(ResourceKey::resourceId, Collectors.toList())));
+
+        Map<ResourceKey, PullResource> existingStates = new HashMap<>();
+        idsByType.forEach((type, ids) -> {
+            SyncHandler handler = handlers.get(type);
+            if (handler == null) {
+                throw new IllegalStateException("No handler for a logged resource type: " + type);
+            }
+            for (PullResource state : handler.readStates(user, ids)) {
+                existingStates.put(new ResourceKey(state.resourceType(), state.resourceId()), state);
+            }
+        });
+
+        List<PullResource> resources = new ArrayList<>();
+        for (ResourceKey key : changedResources) {
+            PullResource state = existingStates.containsKey(key) ? existingStates.get(key) : deletedStates.get(key);
+            // 락으로 일관되게 읽었다면 생길 수 없다. 삭제된 자원의 마지막 변경은 항상 DELETE 이기 때문이다.
+            if (state == null) {
+                throw new IllegalStateException(
+                        "Changed resource has neither a row nor a delete: " + key.resourceType() + " " + key.resourceId());
+            }
+            resources.add(state);
+        }
+        return resources;
     }
 
     /**
@@ -125,6 +256,7 @@ public class SyncService {
                 operation.operationId(),
                 deviceId,
                 operation.occurredAt(),
+                Instant.now(),
                 syncChanges));
 
         return appliedResult(changeLog);
