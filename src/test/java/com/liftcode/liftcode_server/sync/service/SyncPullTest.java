@@ -1,6 +1,7 @@
 package com.liftcode.liftcode_server.sync.service;
 
-import com.liftcode.liftcode_server.sync.dto.pull.ProgramState;
+import com.liftcode.liftcode_server.program.dto.ProgramItemState;
+import com.liftcode.liftcode_server.program.dto.ProgramState;
 import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
 import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
@@ -20,7 +21,9 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CRE
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 @DisplayName("pull")
 class SyncPullTest extends SyncPullTestSupport {
@@ -121,6 +124,23 @@ class SyncPullTest extends SyncPullTestSupport {
     }
 
     @Test
+    @DisplayName("Program 과 함께 만든 아이템은 Program 상태 다음에 programId 와 sortKey 를 담은 상태로 돌려준다")
+    void returnProgramItemState() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        pushed(user,
+                programItemCreate(itemId, programId, "V0"),
+                programCreate(programId, programValues("ProgramA")));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).containsExactly(
+                PullResource.existing(PROGRAM, programId, 0, new ProgramState("ProgramA", Instant.parse(STARTED_AT))),
+                PullResource.existing(PROGRAM_ITEM, itemId, 0, new ProgramItemState(programId, "V0")));
+    }
+
+    @Test
     @DisplayName("삭제된 Program 은 DELETE 의 버전과 그 operation 의 occurredAt 을 담고 state 없이 돌려준다")
     void returnDeletedStateFromDelete() {
         User user = newUser();
@@ -147,6 +167,26 @@ class SyncPullTest extends SyncPullTestSupport {
                 .flatExtracting(PullOperation::changes)
                 .extracting(PullChange::changeKind)
                 .containsExactly(CREATE, DELETE);
+        assertThat(response.resources()).containsExactly(PullResource.deleted(PROGRAM, programId, 1, DELETED_AT));
+    }
+
+    @Test
+    @DisplayName("Program 과 함께 지워진 아이템은 operation 에는 남지만 상태 없이 건너뛰고, Program 의 삭제된 상태만 돌려준다")
+    void skipItemDeletedWithProgram() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        pushed(user,
+                programCreate(programId, programValues("ProgramA")),
+                programItemCreate(itemId, programId, "V0"));
+        pushFrom(user, UUID.randomUUID(), DELETED_AT, programDelete(programId, 0));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.operations())
+                .flatExtracting(PullOperation::changes)
+                .extracting(PullChange::resourceType, PullChange::changeKind)
+                .containsExactly(tuple(PROGRAM, CREATE), tuple(PROGRAM_ITEM, CREATE), tuple(PROGRAM, DELETE));
         assertThat(response.resources()).containsExactly(PullResource.deleted(PROGRAM, programId, 1, DELETED_AT));
     }
 

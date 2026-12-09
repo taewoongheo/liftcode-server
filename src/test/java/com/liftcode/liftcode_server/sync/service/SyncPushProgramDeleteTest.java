@@ -10,6 +10,7 @@ import com.liftcode.liftcode_server.user.domain.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -47,6 +48,23 @@ class SyncPushProgramDeleteTest extends SyncPushTestSupport {
         PushResponse response = push(user, programDelete(programId, 0));
         flushAndClear();
 
+        assertThat(loggedChanges(response))
+                .containsExactly(new SyncChange(PROGRAM, programId, DELETE, 1, null));
+    }
+
+    @Test
+    @DisplayName("아이템이 있는 Program 을 지우면 아이템도 함께 지우고, change log 에는 Program 의 DELETE 만 기록한다")
+    void deleteItemsWithProgram() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        UUID first = givenProgramItem(user, programId, "V0");
+        UUID second = givenProgramItem(user, programId, "k0");
+
+        PushResponse response = push(user, programDelete(programId, 0));
+        flushAndClear();
+
+        assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
+        assertThat(programItemRepository.findAllById(List.of(first, second))).isEmpty();
         assertThat(loggedChanges(response))
                 .containsExactly(new SyncChange(PROGRAM, programId, DELETE, 1, null));
     }

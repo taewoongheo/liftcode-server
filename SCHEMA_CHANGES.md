@@ -6,6 +6,9 @@ Server schema changes to account for when updating the LiftCode client.
 
 - Server mappings use a string `sort_key` in place of integer `position` for workout exercises, workout sets, exercise logs, and set logs. Keys sort in ascending order and are unique within the parent list. `ProgramItem` also uses the shared `OrderedItem` mapping.
 - When migrating existing rows, assign keys in the original `position` order within each parent list. When updating the client, preserve list order across sync and use fractional keys wherever the client needs to generate or compare server sort keys.
+- Generate a new key at a random point between its neighbors' keys, not at their midpoint. Two devices that insert at the same position while offline compute the same midpoint, and the second push would then fail on the duplicate key. A random point makes that collision unlikely. Inserting a row never changes the keys of existing rows, so a device that pushes a long-queued insert adds its row between the neighbors it last saw and leaves the other rows unchanged.
+- Moving a row is an update of that row's key alone, also to a random point between its new neighbors. The parent and the other rows keep their keys and versions, so two devices that move different rows do not conflict. Two devices that move the same row conflict on its version.
+- The server checks only that a key is a canonical fractional index, and rejects a duplicate key within the parent list with 400. That rejection fails the whole push. Program items follow this rule now; the other ordered rows will follow it when they are synced.
 
 ## Standalone workouts
 
@@ -76,11 +79,14 @@ Reset a customization by deleting its scheme. Resolve an exercise override first
 - Sync each server row as its own resource with its own ID and version. A workout, each of its exercises, and each of its sets are separate resources, as are program items. Replace the aggregate workout payload (`exerciseList`, `setLists`) and the program `removedItemIds` field with one change per row.
 - A push change carries the resource type, resource ID, change kind, base version, and values. An update sends only the changed fields. A delete sends no values. Resource types, change kinds, and push result statuses use uppercase constant names, such as `WORKOUT_SET`, `UPDATE`, and `APPLIED`. The client currently sends and expects lowercase values, such as `program`, `create`, and `applied`.
 - The server records each applied operation in `sync_change_log`. Its server-assigned `sequence` is the pull cursor. Retrying an operation with the same `operationId` applies it once.
-- Pull returns operations in sequence order and, as before, `resources`: one current state for each resource those operations changed. Each change carries the resource type, resource ID, change kind, resulting version, and the values the server applied. Apply the states in `resources`. Use the operations to acknowledge queued operations and to find the fields the server changed.
+- Pull returns operations in sequence order and, as before, `resources`: one current state for each resource those operations changed, except a child deleted along with its parent (see below). Each change carries the resource type, resource ID, change kind, resulting version, and the values the server applied. Apply the states in `resources`. Use the operations to acknowledge queued operations and to find the fields the server changed.
 - When a resource has unsent local changes, treat the keys of each pulled change's values as the fields the server changed. Remove the `logicalFields` expansion of nested payloads.
 - Record a row deletion only as a `DELETE` change in `sync_change_log`. There is no tombstone table. Pull reports a deleted resource from its `DELETE` change, with no `state`.
 - Every synced row has a UUID resource ID. Workouts and other user-created rows use random UUIDs. Rows that must be unique per key, such as rest timer overrides and equipment configurations, use deterministic UUIDs.
-- The following remain to be decided: whether deleting a parent records a `DELETE` change for each child, and how to handle a change that references a deleted parent or a duplicate sort key.
+- Within an operation, the server applies a parent's create before its children's, whatever order the client sends them in, so a program and its items can be created in one operation.
+- A change that references a missing parent, including one that another device deleted, is rejected with 400. A duplicate sort key is rejected with 400 (see "Fractional indexing for ordered items").
+- Deleting a parent records only the parent's `DELETE`. The database deletes the children with it (`ON DELETE CASCADE` on `program_items.program_id`), and a client deletes them locally when it pulls the parent's `DELETE`. Pull returns no state for a child that has neither a row nor a `DELETE`, although its earlier changes stay in the operations. The current client rejects a pull whose resources do not cover every changed resource, so it must accept this.
+- `ddl-auto=update` does not change an existing foreign key, so a database created before the cascade needs the foreign key on `program_items.program_id` recreated with `ON DELETE CASCADE`, or the schema rebuilt.
 
 ## Server versions
 

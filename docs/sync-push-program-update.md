@@ -63,7 +63,7 @@ A key that is absent leaves the field unchanged. The server rejects the request 
 2. Reject the request with 400 if `baseVersion` is missing, the operation changes the same program more than once, the program does not exist, or it belongs to another user. A program that another device deleted does not exist either (see [Missing program](#missing-program)).
 3. If `baseVersion` differs from the program's current version, apply nothing and respond with `CONFLICT` (see [Conflict](#conflict)).
 4. Otherwise, apply each field in `values`. The program's version increases by 1 only when a stored field changes. An update whose values equal the stored values is still `APPLIED` and recorded in the change log, with the version unchanged (see item 6 in `todo.md`).
-5. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and `values` as the client sent them.
+5. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the sent fields as the server stored them. A value that Jackson converts, such as the number `123` sent as `name`, is recorded as the stored string `"123"`, so the logged change matches the program's state in pull.
 
 ## Response
 

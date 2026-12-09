@@ -146,4 +146,17 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
         assertThat(program.getName()).isEqualTo("Owner's");
         assertThat(program.getVersion()).isEqualTo(0);
     }
+
+    @Test
+    @DisplayName("숫자로 보낸 name 은 문자열로 기록한다")
+    void recordNumericNameAsString() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "Original");
+
+        PushResponse response = push(user, programUpdate(programId, 0, Map.of("name", 123)));
+        flushAndClear();
+
+        assertThat(loggedChanges(response)).containsExactly(
+                new SyncChange(PROGRAM, programId, UPDATE, 1, Map.of("name", "123")));
+    }
 }

@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -161,6 +162,10 @@ public class SyncService {
      * Returns one current state for each resource the entries changed, in the order they first appear.
      * A resource that still exists gets its stored state from its handler. A deleted one gets its
      * state from its last {@code DELETE} in the entries, since deletes keep no tombstone.
+     * <p>
+     * A child row that the database deleted along with its parent, such as a program item, has neither
+     * a row nor a {@code DELETE}, and gets no state. The parent's {@code DELETE} comes later than the child's
+     * changes, so it is in the same entries, and the client deletes the child along with the parent.
      */
     private List<PullResource> readResources(User user, List<SyncChangeLog> changeLogs) {
         Set<ResourceKey> changedResources = new LinkedHashSet<>();
@@ -197,10 +202,9 @@ public class SyncService {
         List<PullResource> resources = new ArrayList<>();
         for (ResourceKey key : changedResources) {
             PullResource state = existingStates.containsKey(key) ? existingStates.get(key) : deletedStates.get(key);
-            // 락으로 일관되게 읽었다면 생길 수 없다. 삭제된 자원의 마지막 변경은 항상 DELETE 이기 때문이다.
+            // 행도 DELETE 도 없으면 부모를 지울 때 DB 가 함께 지운 하위 자원이다. 클라이언트도 부모 DELETE 로 함께 지운다.
             if (state == null) {
-                throw new IllegalStateException(
-                        "Changed resource has neither a row nor a delete: " + key.resourceType() + " " + key.resourceId());
+                continue;
             }
             resources.add(state);
         }
@@ -247,7 +251,7 @@ public class SyncService {
 
     private PushResult apply(User user, UUID deviceId, PushOperation operation, List<ParsedChange> changes) {
         List<SyncChange> syncChanges = new ArrayList<>();
-        for (ParsedChange change : changes) {
+        for (ParsedChange change : inApplyOrder(changes)) {
             syncChanges.add(handlers.get(change.pushChange().resourceType()).apply(user, change));
         }
 
@@ -260,6 +264,18 @@ public class SyncService {
                 syncChanges));
 
         return appliedResult(changeLog);
+    }
+
+    /**
+     * Orders the changes so that a parent is applied before the children that reference it, whatever order
+     * the client sent them in. A handler can then find a parent created earlier in the same operation.
+     * {@link SyncResourceType} declares each parent type before its children. The sort is stable, so the
+     * changes of one type keep the order the client sent them in.
+     */
+    private static List<ParsedChange> inApplyOrder(List<ParsedChange> changes) {
+        return changes.stream()
+                .sorted(Comparator.comparing(change -> change.pushChange().resourceType()))
+                .toList();
     }
 
     private static PushResult appliedResult(SyncChangeLog changeLog) {

@@ -15,7 +15,7 @@ import java.util.UUID;
  * current states for pull. {@link SyncService} calls every method inside its transaction,
  * and passes only the changes this handler parsed.
  */
-interface SyncHandler {
+public interface SyncHandler {
 
     /** The resource type this handler handles. */
     SyncResourceType resourceType();

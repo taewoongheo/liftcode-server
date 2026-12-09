@@ -246,9 +246,9 @@
   </tr>
   <tr>
     <td><code>program_items</code></td>
-    <td><code>program_id</code> foreign key, no <code>ON DELETE</code> action</td>
-    <td>Would fail the same way. Sync cannot create program items yet, so none exist for synced programs.</td>
-    <td>Decide when <code>PROGRAM_ITEM</code> sync is added. Supabase cascaded the delete to items.</td>
+    <td><code>program_id</code> foreign key, <code>ON DELETE CASCADE</code> since 2026-12-08</td>
+    <td>The database deletes the program's items with it.</td>
+    <td>Done. The change log gets only the program's <code>DELETE</code>, as in Supabase, and pull returns no state for the items (<code>docs/sync-push-program-item-delete.md</code>).</td>
   </tr>
   <tr>
     <td><code>sync_change_log</code></td>
