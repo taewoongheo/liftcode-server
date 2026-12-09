@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
-import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -123,16 +122,5 @@ class SyncPushProgramItemCreateValidationTest extends SyncPushTestSupport {
 
         assertThatThrownBy(() -> push(user, change))
                 .isInstanceOf(InvalidRequestException.class);
-    }
-
-    @Test
-    @DisplayName("아이템 삭제는 아직 지원하지 않아 요청을 거부한다")
-    void rejectDelete() {
-        User user = newUser();
-        PushChange delete = new PushChange(PROGRAM_ITEM, UUID.randomUUID(), DELETE, 0, null);
-
-        assertThatThrownBy(() -> push(user, delete))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Unsupported change");
     }
 }

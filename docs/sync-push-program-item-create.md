@@ -1,6 +1,6 @@
 # Sync push: create a program item
 
-**Status.** Describes the create that the tests in `SyncPushProgramItemCreateTest`, `SyncPushProgramItemCreateValidationTest`, and `SyncPullTest` cover. Updates are described in `sync-push-program-item-update.md`. Deleting program items is not supported yet.
+**Status.** Describes the create that the tests in `SyncPushProgramItemCreateTest`, `SyncPushProgramItemCreateValidationTest`, and `SyncPullTest` cover. Updates and deletes are described in `sync-push-program-item-update.md` and `sync-push-program-item-delete.md`.
 
 ## Request
 
@@ -95,5 +95,4 @@ Pull returns an item that still exists with this state:
 
 ## Known gaps
 
-- Deleting a program that has items fails on the `program_items.program_id` foreign key (500). See `todo.md`.
 - A duplicate `sortKey` fails the whole push with 400, so the client's queue stops at that operation. Random keys make this rare.

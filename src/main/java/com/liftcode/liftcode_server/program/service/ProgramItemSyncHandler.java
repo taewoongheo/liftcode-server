@@ -9,6 +9,7 @@ import com.liftcode.liftcode_server.program.repository.ProgramItemRepository;
 import com.liftcode.liftcode_server.program.repository.ProgramRepository;
 import com.liftcode.liftcode_server.program.service.ProgramItemChange.Creation;
 import com.liftcode.liftcode_server.program.service.ProgramItemChange.CreationValues;
+import com.liftcode.liftcode_server.program.service.ProgramItemChange.Deletion;
 import com.liftcode.liftcode_server.program.service.ProgramItemChange.Update;
 import com.liftcode.liftcode_server.program.service.ProgramItemChange.UpdateValues;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
@@ -32,16 +33,20 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 
 /**
- * Handles {@code PROGRAM_ITEM} for sync. Creates and updates are supported so far.
+ * Handles {@code PROGRAM_ITEM} for sync.
  * <p>
  * An item's program may be created in the same operation, so the handler checks the program when it applies
  * the item, not in {@link #findConflicts}. {@link SyncService} applies programs before their items, so the
  * program is saved by then. A missing program fails the whole push with 400, which rolls back every change.
+ * <p>
+ * Deleting a program deletes its items in the database without a {@code DELETE} for each item
+ * (see {@code SyncService#readResources}). A client deletes an item on its own only when it removes one item.
  * {@link SyncService} calls it inside its transaction.
  */
 @Component
@@ -80,6 +85,17 @@ class ProgramItemSyncHandler implements SyncHandler {
                 }
                 return new Update(pushChange, parsedValues);
             }
+            case DELETE -> {
+                if (pushChange.baseVersion() == null) {
+                    throw new InvalidRequestException(
+                            "A delete must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                if (pushChange.values() != null) {
+                    throw new InvalidRequestException(
+                            "A delete must not have values: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                return new Deletion(pushChange);
+            }
             case null, default -> throw new InvalidRequestException(
                     "Unsupported change: " + pushChange.resourceType() + " " + pushChange.changeKind());
         }
@@ -93,7 +109,7 @@ class ProgramItemSyncHandler implements SyncHandler {
 
     /**
      * Returns a conflict for each created item ID that the user already has, as program creates do,
-     * and for each updated item whose base version is not its current version.
+     * and for each updated or deleted item whose base version is not its current version.
      */
     @Override
     public List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
@@ -121,20 +137,20 @@ class ProgramItemSyncHandler implements SyncHandler {
             conflicts.add(new ResourceVersion(PROGRAM_ITEM, itemId, existing.getVersion()));
         }
 
-        // update
-        List<PushChange> updates = changes.stream()
+        // update, delete
+        List<PushChange> changesToExisting = changes.stream()
                 .map(ParsedChange::pushChange)
-                .filter(pushChange -> pushChange.changeKind() == UPDATE)
+                .filter(pushChange -> pushChange.changeKind() == UPDATE || pushChange.changeKind() == DELETE)
                 .toList();
 
-        for (PushChange update : updates) {
-            UUID itemId = update.resourceId();
+        for (PushChange pushChange : changesToExisting) {
+            UUID itemId = pushChange.resourceId();
             ProgramItem existing = existingItems.get(itemId);
             if (existing == null) {
                 throw new InvalidRequestException("Program item not found: " + itemId);
             }
             requireOwnedBy(existing, user);
-            if (!existing.getVersion().equals(update.baseVersion())) {
+            if (!existing.getVersion().equals(pushChange.baseVersion())) {
                 conflicts.add(new ResourceVersion(PROGRAM_ITEM, itemId, existing.getVersion()));
             }
         }
@@ -183,6 +199,17 @@ class ProgramItemSyncHandler implements SyncHandler {
                         pushChange.changeKind(),
                         item.getVersion(),
                         pushChange.values());
+            }
+            case Deletion deletion -> {
+                PushChange pushChange = deletion.pushChange();
+                programItemRepository.deleteById(pushChange.resourceId());
+
+                return new SyncChange(
+                        pushChange.resourceType(),
+                        pushChange.resourceId(),
+                        pushChange.changeKind(),
+                        pushChange.baseVersion() + 1,
+                        null);
             }
             default -> throw new IllegalArgumentException(
                     "Not a program item change: " + change.pushChange().resourceType());

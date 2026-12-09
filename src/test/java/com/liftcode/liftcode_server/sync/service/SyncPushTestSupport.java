@@ -125,6 +125,10 @@ abstract class SyncPushTestSupport {
         return new PushChange(PROGRAM_ITEM, itemId, UPDATE, baseVersion, values);
     }
 
+    protected static PushChange programItemDelete(UUID itemId, int baseVersion) {
+        return new PushChange(PROGRAM_ITEM, itemId, DELETE, baseVersion, null);
+    }
+
     protected static Map<String, Object> programItemValues(UUID programId, String sortKey) {
         return Map.of("programId", programId.toString(), "sortKey", sortKey);
     }

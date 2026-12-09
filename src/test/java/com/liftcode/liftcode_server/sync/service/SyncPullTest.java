@@ -23,6 +23,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPD
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 @DisplayName("pull")
 class SyncPullTest extends SyncPullTestSupport {
@@ -166,6 +167,26 @@ class SyncPullTest extends SyncPullTestSupport {
                 .flatExtracting(PullOperation::changes)
                 .extracting(PullChange::changeKind)
                 .containsExactly(CREATE, DELETE);
+        assertThat(response.resources()).containsExactly(PullResource.deleted(PROGRAM, programId, 1, DELETED_AT));
+    }
+
+    @Test
+    @DisplayName("Program 과 함께 지워진 아이템은 operation 에는 남지만 상태 없이 건너뛰고, Program 의 삭제된 상태만 돌려준다")
+    void skipItemDeletedWithProgram() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        pushed(user,
+                programCreate(programId, programValues("ProgramA")),
+                programItemCreate(itemId, programId, "V0"));
+        pushFrom(user, UUID.randomUUID(), DELETED_AT, programDelete(programId, 0));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.operations())
+                .flatExtracting(PullOperation::changes)
+                .extracting(PullChange::resourceType, PullChange::changeKind)
+                .containsExactly(tuple(PROGRAM, CREATE), tuple(PROGRAM_ITEM, CREATE), tuple(PROGRAM, DELETE));
         assertThat(response.resources()).containsExactly(PullResource.deleted(PROGRAM, programId, 1, DELETED_AT));
     }
 

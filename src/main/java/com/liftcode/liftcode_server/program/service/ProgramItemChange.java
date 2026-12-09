@@ -8,7 +8,7 @@ import java.util.UUID;
 
 /**
  * A pushed program item change that {@link ProgramItemSyncHandler#parse} has validated,
- * with its values read into a typed record. Creates and updates are supported so far.
+ * with its values read into a typed record.
  */
 sealed interface ProgramItemChange extends ParsedChange {
 
@@ -20,4 +20,6 @@ sealed interface ProgramItemChange extends ParsedChange {
 
     /** An item cannot move to another program, so an update has no {@code programId}. */
     record UpdateValues(@Nullable String sortKey) {}
+
+    record Deletion(PushChange pushChange) implements ProgramItemChange {}
 }

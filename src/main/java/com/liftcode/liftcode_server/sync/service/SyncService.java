@@ -162,6 +162,10 @@ public class SyncService {
      * Returns one current state for each resource the entries changed, in the order they first appear.
      * A resource that still exists gets its stored state from its handler. A deleted one gets its
      * state from its last {@code DELETE} in the entries, since deletes keep no tombstone.
+     * <p>
+     * A child row that the database deleted along with its parent, such as a program item, has neither
+     * a row nor a {@code DELETE}, and gets no state. The parent's {@code DELETE} comes later than the child's
+     * changes, so it is in the same entries, and the client deletes the child along with the parent.
      */
     private List<PullResource> readResources(User user, List<SyncChangeLog> changeLogs) {
         Set<ResourceKey> changedResources = new LinkedHashSet<>();
@@ -198,10 +202,9 @@ public class SyncService {
         List<PullResource> resources = new ArrayList<>();
         for (ResourceKey key : changedResources) {
             PullResource state = existingStates.containsKey(key) ? existingStates.get(key) : deletedStates.get(key);
-            // 락으로 일관되게 읽었다면 생길 수 없다. 삭제된 자원의 마지막 변경은 항상 DELETE 이기 때문이다.
+            // 행도 DELETE 도 없으면 부모를 지울 때 DB 가 함께 지운 하위 자원이다. 클라이언트도 부모 DELETE 로 함께 지운다.
             if (state == null) {
-                throw new IllegalStateException(
-                        "Changed resource has neither a row nor a delete: " + key.resourceType() + " " + key.resourceId());
+                continue;
             }
             resources.add(state);
         }

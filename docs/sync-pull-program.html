@@ -176,7 +176,7 @@
   </tr>
   <tr>
     <td>No row, and no <code>DELETE</code> in the operations</td>
-    <td>Cannot happen when the reads are consistent: once a program is deleted, push accepts no more changes to it, so its last change is the <code>DELETE</code>. Treat it as a server error.</td>
+    <td>Cannot happen for a program when the reads are consistent: once a program is deleted, push accepts no more changes to it, so its last change is the <code>DELETE</code>. It happens for a program item that the database deleted along with its program, with no <code>DELETE</code> of its own. Return no state for it; the program's <code>DELETE</code> is later in the same operations, and the client deletes the item with the program. (Changed on 2026-12-08; this was a server error before program items were synced.)</td>
   </tr>
 </table>
 <p>A program changed several times in the range gets one state, the current one. A program created and then deleted in the range gets only the deleted state. The client checks both (<code>pull/parse-response.ts</code>).</p>
@@ -245,7 +245,7 @@
 <table>
   <tr><th>Supabase</th><th>Here</th></tr>
   <tr><td>Tombstones for deleted resources</td><td>The <code>DELETE</code> entry in the change log (<a href="#states">section 5</a>).</td></tr>
-  <tr><td>Drops the device's own changes to a resource that has no state left</td><td>Not needed. Every changed resource in the result has a state, from its row or its <code>DELETE</code>.</td></tr>
+  <tr><td>Drops the device's own changes to a resource that has no state left</td><td>Not needed. Every changed resource in the result has a state, from its row or its <code>DELETE</code>, except a program item deleted along with its program.</td></tr>
   <tr><td>Device rows, the 90-day window, and "device requires initial sync"</td><td><a href="#device">Section 8</a></td></tr>
   <tr><td><code>ackOnly</code> and pruning</td><td>Later</td></tr>
 </table>

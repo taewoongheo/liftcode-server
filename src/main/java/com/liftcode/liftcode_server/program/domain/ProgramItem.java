@@ -7,6 +7,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 import java.util.UUID;
 
@@ -31,6 +33,7 @@ public class ProgramItem extends OrderedItem {
 
     @ManyToOne(fetch = LAZY, optional = false)
     @JoinColumn(name = "program_id", nullable = false)
+    @OnDelete(action = OnDeleteAction.CASCADE)
     private Program program;
 
     @OneToOne(fetch = LAZY, cascade = ALL)

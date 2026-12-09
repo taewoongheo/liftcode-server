@@ -1,6 +1,6 @@
 # Sync push: update a program item
 
-**Status.** Describes the update that the tests in `SyncPushProgramItemUpdateTest` and `SyncPushProgramItemUpdateValidationTest` cover. An update moves an item within its program. Deleting program items is not supported yet.
+**Status.** Describes the update that the tests in `SyncPushProgramItemUpdateTest` and `SyncPushProgramItemUpdateValidationTest` cover. An update moves an item within its program. Deletes are described in `sync-push-program-item-delete.md`.
 
 ## Request
 
