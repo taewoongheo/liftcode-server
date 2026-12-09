@@ -52,7 +52,7 @@ The client generates the key at a random point between the keys of the item's ne
 3. If an item with the same ID exists and belongs to the user, respond with `CONFLICT` and its current version, as program creates do. If it belongs to another user, reject the request with 400.
 4. Apply the operation's changes with each parent before its children, whatever order the client sent them in. The order follows the declaration order of `SyncResourceType`, so a program is applied before its items.
 5. When applying the item, reject the request with 400 if the program does not exist, including one that another device deleted, or belongs to another user, or if another item in the program already has the same `sortKey`. An earlier item in the same operation counts.
-6. Save the item at version 0 and record the change in `sync_change_log` with the values as the client sent them. The log lists the changes in the order the server applied them.
+6. Save the item at version 0 and record the change in `sync_change_log` with the values as the server stored them. A `sortKey` sent as the number `123` is recorded as the string `"123"`, as it is stored. The log lists the changes in the order the server applied them.
 
 A rejection in step 5 happens after earlier changes in the push were written. It throws, so the whole push is rolled back, as for every 400. A rejection cannot be returned as `CONFLICT`, because `CONFLICT` keeps the operations applied before it.
 

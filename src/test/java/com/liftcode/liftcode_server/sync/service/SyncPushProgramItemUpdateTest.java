@@ -121,4 +121,18 @@ class SyncPushProgramItemUpdateTest extends SyncPushTestSupport {
         assertThat(item.getSortKey()).isEqualTo("k0");
         assertThat(item.getVersion()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("숫자로 보낸 sortKey 는 문자열로 기록한다")
+    void recordNumericSortKeyAsString() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        UUID itemId = givenProgramItem(user, programId, "a0");
+
+        PushResponse response = push(user, programItemUpdate(itemId, 0, Map.of("sortKey", 123)));
+        flushAndClear();
+
+        assertThat(loggedChanges(response)).containsExactly(
+                new SyncChange(PROGRAM_ITEM, itemId, UPDATE, 1, Map.of("sortKey", "123")));
+    }
 }

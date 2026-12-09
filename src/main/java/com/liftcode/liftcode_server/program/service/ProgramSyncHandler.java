@@ -195,7 +195,7 @@ class ProgramSyncHandler implements SyncHandler {
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         program.getVersion(),
-                        pushChange.values());
+                        valuesReader.toValues(parsedValues));
             }
             case Update update -> {
                 PushChange pushChange = update.pushChange();
@@ -218,7 +218,7 @@ class ProgramSyncHandler implements SyncHandler {
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         program.getVersion(),
-                        pushChange.values());
+                        valuesReader.toValues(parsedValues));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();

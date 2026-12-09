@@ -12,6 +12,7 @@ import com.liftcode.liftcode_server.user.domain.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.UUID;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
@@ -100,5 +101,33 @@ class SyncPushProgramCreateTest extends SyncPushTestSupport {
         Program program = findProgram(programId);
         assertThat(program.getUser().getId()).isEqualTo(owner.getId());
         assertThat(program.getName()).isEqualTo("Owner's");
+    }
+
+    @Test
+    @DisplayName("숫자로 보낸 name 은 문자열로 기록한다")
+    void recordNumericNameAsString() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+
+        PushResponse response = push(user,
+                programCreate(programId, Map.of("name", 123, "progressStartedAt", STARTED_AT)));
+        flushAndClear();
+
+        assertThat(loggedChanges(response)).containsExactly(new SyncChange(PROGRAM, programId, CREATE, 0,
+                Map.of("name", "123", "progressStartedAt", STARTED_AT)));
+    }
+
+    @Test
+    @DisplayName("오프셋을 붙여 보낸 progressStartedAt 은 저장되는 UTC 시각으로 기록한다")
+    void recordProgressStartedAtInUtc() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+
+        PushResponse response = push(user,
+                programCreate(programId, Map.of("name", "ProgramA", "progressStartedAt", "2026-11-26T18:00:00+09:00")));
+        flushAndClear();
+
+        assertThat(loggedChanges(response)).containsExactly(new SyncChange(PROGRAM, programId, CREATE, 0,
+                Map.of("name", "ProgramA", "progressStartedAt", STARTED_AT)));
     }
 }

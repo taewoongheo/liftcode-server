@@ -56,7 +56,7 @@ The server rejects the request with 400 when:
 3. If `baseVersion` differs from the item's current version, apply nothing and respond with `CONFLICT` and the current version, as program updates do.
 4. Otherwise, if `sortKey` differs from the item's key, reject the request with 400 when another item in the program uses the new key. Changes applied earlier in the same operation count, so an item can take a key that an earlier change in the operation moved another item away from, but not one that a later change frees. The item's own current key does not count as used.
 5. Change the key. The item's version increases by 1 only when the key changes. An update to the current key is still `APPLIED` and recorded, with the version unchanged.
-6. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and `values` as the client sent them.
+6. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the sent fields as the server stored them. A `sortKey` sent as the number `123` is recorded as the string `"123"`, as it is stored.
 
 A duplicate key in step 4 fails the whole push with 400, as for creates.
 

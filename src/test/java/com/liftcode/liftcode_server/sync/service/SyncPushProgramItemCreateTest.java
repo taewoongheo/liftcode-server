@@ -10,6 +10,7 @@ import com.liftcode.liftcode_server.user.domain.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.UUID;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
@@ -97,5 +98,21 @@ class SyncPushProgramItemCreateTest extends SyncPushTestSupport {
         assertThat(result.sequence()).isNull();
         assertThat(result.resources()).containsExactly(new ResourceVersion(PROGRAM_ITEM, itemId, 0));
         assertThat(findProgramItem(itemId).getSortKey()).isEqualTo("V0");
+    }
+
+    @Test
+    @DisplayName("숫자로 보낸 sortKey 는 문자열로 기록한다")
+    void recordNumericSortKeyAsString() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        UUID itemId = UUID.randomUUID();
+
+        PushResponse response = push(user, new PushChange(PROGRAM_ITEM, itemId, CREATE, null,
+                Map.of("programId", programId.toString(), "sortKey", 123)));
+        flushAndClear();
+
+        assertThat(loggedChanges(response)).containsExactly(new SyncChange(PROGRAM_ITEM, itemId, CREATE, 0,
+                Map.of("programId", programId.toString(), "sortKey", "123")));
+        assertThat(findProgramItem(itemId).getSortKey()).isEqualTo("123");
     }
 }
