@@ -154,6 +154,14 @@ abstract class SyncPushTestSupport {
         return new PushChange(WORKOUT, workoutId, CREATE, null, workoutValues(itemId, name));
     }
 
+    protected static PushChange workoutUpdate(UUID workoutId, int baseVersion, Map<String, Object> values) {
+        return new PushChange(WORKOUT, workoutId, UPDATE, baseVersion, values);
+    }
+
+    protected static PushChange workoutDelete(UUID workoutId, int baseVersion) {
+        return new PushChange(WORKOUT, workoutId, DELETE, baseVersion, null);
+    }
+
     protected static Map<String, Object> workoutValues(UUID itemId, String name) {
         return Map.of("programItemId", itemId.toString(), "name", name);
     }

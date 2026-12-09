@@ -1,14 +1,12 @@
 package com.liftcode.liftcode_server.sync.service;
 
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
-import com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.workout.domain.Workout;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
@@ -155,19 +153,5 @@ class SyncPushWorkoutCreateValidationTest extends SyncPushTestSupport {
         assertThatThrownBy(() -> push(user, change))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("base version");
-    }
-
-    @ParameterizedTest
-    @EnumSource(names = {"UPDATE", "DELETE"})
-    @DisplayName("아직 지원하지 않는 UPDATE 와 DELETE 는 요청을 거부한다")
-    void rejectUnsupportedChange(SyncChangeKind changeKind) {
-        User user = newUser();
-        UUID itemId = givenProgramItem(user, givenProgram(user, "ProgramA"), "V0");
-        UUID workoutId = givenWorkout(user, itemId, "Push");
-        PushChange change = new PushChange(WORKOUT, workoutId, changeKind, 0, null);
-
-        assertThatThrownBy(() -> push(user, change))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Unsupported change");
     }
 }

@@ -18,18 +18,27 @@ import com.liftcode.liftcode_server.workout.dto.WorkoutState;
 import com.liftcode.liftcode_server.workout.repository.WorkoutRepository;
 import com.liftcode.liftcode_server.workout.service.WorkoutChange.Creation;
 import com.liftcode.liftcode_server.workout.service.WorkoutChange.CreationValues;
+import com.liftcode.liftcode_server.workout.service.WorkoutChange.Deletion;
+import com.liftcode.liftcode_server.workout.service.WorkoutChange.Update;
+import com.liftcode.liftcode_server.workout.service.WorkoutChange.UpdateValues;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 
 /**
- * Handles {@code WORKOUT} for sync. Only creates are supported so far.
+ * Handles {@code WORKOUT} for sync.
  * <p>
  * A workout belongs to one program item, which may be created in the same operation, so the handler checks
  * the item when it applies the workout, not in {@link #findConflicts}. {@link SyncService} applies program
@@ -37,7 +46,9 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.W
  * already has a workout fails the whole push with 400, which rolls back every change.
  * <p>
  * Deleting a program deletes its items' workouts in the database without a {@code DELETE} for each workout.
- * {@link SyncService} calls the handler inside its transaction.
+ * A client deletes a workout on its own only when it removes the workout from one item, which keeps the item.
+ * Deleting a workout deletes its exercises and sets with it. {@link SyncService} calls the handler inside
+ * its transaction.
  */
 @Component
 @RequiredArgsConstructor
@@ -64,6 +75,28 @@ class WorkoutSyncHandler implements SyncHandler {
                 requireValidWorkoutName(parsedValues.name());
                 return new Creation(pushChange, parsedValues);
             }
+            case UPDATE -> {
+                if (pushChange.baseVersion() == null) {
+                    throw new InvalidRequestException(
+                            "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
+                if (parsedValues.name() != null) {
+                    requireValidWorkoutName(parsedValues.name());
+                }
+                return new Update(pushChange, parsedValues);
+            }
+            case DELETE -> {
+                if (pushChange.baseVersion() == null) {
+                    throw new InvalidRequestException(
+                            "A delete must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                if (pushChange.values() != null) {
+                    throw new InvalidRequestException(
+                            "A delete must not have values: " + pushChange.resourceType() + " " + pushChange.resourceId());
+                }
+                return new Deletion(pushChange);
+            }
             case null, default -> throw new InvalidRequestException(
                     "Unsupported change: " + pushChange.resourceType() + " " + pushChange.changeKind());
         }
@@ -80,41 +113,95 @@ class WorkoutSyncHandler implements SyncHandler {
         }
     }
 
-    /** Returns a conflict for each created workout ID that the user already has, as program creates do. */
+    /**
+     * Returns a conflict for each created workout ID that the user already has, as program creates do,
+     * and for each updated or deleted workout whose base version is not its current version.
+     */
     @Override
     public List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
         List<UUID> workoutIds = changes.stream()
                 .map(change -> change.pushChange().resourceId())
                 .toList();
+        Map<UUID, Workout> existingWorkouts = workoutRepository.findAllById(workoutIds).stream()
+                .collect(Collectors.toMap(Workout::getId, Function.identity()));
 
         List<ResourceVersion> conflicts = new ArrayList<>();
-        for (Workout existing : workoutRepository.findAllById(workoutIds)) {
+        for (ParsedChange change : changes) {
+            PushChange pushChange = change.pushChange();
+            Workout existing = existingWorkouts.get(pushChange.resourceId());
+
+            if (pushChange.changeKind() == CREATE) {
+                if (existing != null) {
+                    requireOwnedBy(existing, user);
+                    conflicts.add(new ResourceVersion(WORKOUT, existing.getId(), existing.getVersion()));
+                }
+                continue;
+            }
+
+            if (existing == null) {
+                throw new InvalidRequestException("Workout not found: " + pushChange.resourceId());
+            }
             requireOwnedBy(existing, user);
-            conflicts.add(new ResourceVersion(WORKOUT, existing.getId(), existing.getVersion()));
+            if (!existing.getVersion().equals(pushChange.baseVersion())) {
+                conflicts.add(new ResourceVersion(WORKOUT, existing.getId(), existing.getVersion()));
+            }
         }
         return conflicts;
     }
 
     @Override
     public SyncChange apply(User user, ParsedChange change) {
-        if (!(change instanceof Creation creation)) {
-            throw new IllegalArgumentException("Not a workout change: " + change.pushChange().resourceType());
+        switch (change) {
+            case Creation creation -> {
+                PushChange pushChange = creation.pushChange();
+                CreationValues parsedValues = creation.parsedValues();
+
+                ProgramItem item = findOwnedProgramItem(user, parsedValues.programItemId());
+                requireItemWithoutWorkout(item);
+
+                Workout workout = workoutRepository.save(
+                        new Workout(pushChange.resourceId(), user, item, parsedValues.name()));
+
+                return new SyncChange(
+                        pushChange.resourceType(),
+                        pushChange.resourceId(),
+                        pushChange.changeKind(),
+                        workout.getVersion(),
+                        valuesReader.toValues(parsedValues));
+            }
+            case Update update -> {
+                PushChange pushChange = update.pushChange();
+                UpdateValues parsedValues = update.parsedValues();
+
+                Workout workout = workoutRepository.findById(pushChange.resourceId())
+                        .orElseThrow(() -> new InvalidRequestException("Workout not found: " + pushChange.resourceId()));
+                if (parsedValues.name() != null) {
+                    workout.changeName(parsedValues.name());
+                }
+                // The version is incremented at flush, and an unchanged name leaves it as it was.
+                workoutRepository.flush();
+
+                return new SyncChange(
+                        pushChange.resourceType(),
+                        pushChange.resourceId(),
+                        pushChange.changeKind(),
+                        workout.getVersion(),
+                        valuesReader.toValues(parsedValues));
+            }
+            case Deletion deletion -> {
+                PushChange pushChange = deletion.pushChange();
+                workoutRepository.deleteById(pushChange.resourceId());
+
+                return new SyncChange(
+                        pushChange.resourceType(),
+                        pushChange.resourceId(),
+                        pushChange.changeKind(),
+                        pushChange.baseVersion() + 1,
+                        null);
+            }
+            default -> throw new IllegalArgumentException(
+                    "Not a workout change: " + change.pushChange().resourceType());
         }
-        PushChange pushChange = creation.pushChange();
-        CreationValues parsedValues = creation.parsedValues();
-
-        ProgramItem item = findOwnedProgramItem(user, parsedValues.programItemId());
-        requireItemWithoutWorkout(item);
-
-        Workout workout = workoutRepository.save(
-                new Workout(pushChange.resourceId(), user, item, parsedValues.name()));
-
-        return new SyncChange(
-                pushChange.resourceType(),
-                pushChange.resourceId(),
-                pushChange.changeKind(),
-                workout.getVersion(),
-                valuesReader.toValues(parsedValues));
     }
 
     /** Returns the user's program item, including one created earlier in the same operation. */

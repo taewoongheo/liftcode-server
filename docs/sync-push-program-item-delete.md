@@ -46,7 +46,7 @@ This follows program deletes (`sync-push-program-delete.html`).
 1. If the operation ID was already applied, return the stored result.
 2. Reject the request with 400 if `baseVersion` is missing, `values` is present, the operation changes the same item more than once, the item does not exist, or it belongs to another user.
 3. If `baseVersion` differs from the item's current version, apply nothing and respond with `CONFLICT` and the current version.
-4. Otherwise, delete the item. The program and the other items keep their versions.
+4. Otherwise, delete the item. The database deletes the item's workout with it, with the workout's exercises and sets, and the change log gets only the item's `DELETE` (`sync-push-workout-delete.md`). The program and the other items keep their versions.
 5. Record the change in `sync_change_log` with kind `DELETE`, version `baseVersion + 1`, and no values.
 
 The item's sort key is free once the item is deleted. A create later in the same operation can use it.
@@ -108,4 +108,4 @@ The program's `DELETE` always comes after the item's changes, and pull has no pa
 
 - A database created before the cascade keeps the old foreign key, because `ddl-auto=update` does not change it. Recreate the foreign key or rebuild the schema (see `SCHEMA_CHANGES.md`).
 - An operation that deletes a program and one of its items fails with 500. See item 10 in `todo.md`.
-- Deleting a program does not delete its items' workouts. The database deletes the items, but `program_items.workout_id` points from the item to the workout, so the cascade does not reach the workout. Items have no workout until workouts are synced (item 12 in `todo.md`).
+- An operation that deletes an item and its workout fails with 500, as for a program and its item.

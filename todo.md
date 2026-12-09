@@ -61,7 +61,7 @@
 
 - [ ] 한 operation 의 변경을 적용하는 순서를 change kind 별로 나눈다.
 
-`SyncService` 는 `SyncResourceType` 선언 순서대로, 부모를 자식보다 먼저 적용한다. 프로그램 아이템은 DB 가 프로그램과 함께 지우므로(`ON DELETE CASCADE`) 프로그램 삭제는 FK 에 걸리지 않는다. 다만 한 operation 에 PROGRAM DELETE 와 그 프로그램의 PROGRAM_ITEM DELETE 가 함께 오면, 프로그램을 먼저 지운 뒤 아이템을 지우다 `DataIntegrityViolationException` 으로 500 이 난다. 워크아웃도 프로그램과 함께 지워지므로 PROGRAM DELETE 와 WORKOUT DELETE 가 함께 와도 같다. 지금 클라이언트는 프로그램을 지울 때 WORKOUT DELETE 를 함께 보내지만, 부모 DELETE 만 보내기로 했다(`SCHEMA_CHANGES.md`). 이제 이 조합은 클라이언트가 규칙을 어긴 경우이므로 500 대신 400 으로 거부할지 정한다. `USER` 도 선언은 맨 앞이지만 선택한 헬스장, 프로그램, 워크아웃을 참조하므로, USER 동기화를 붙일 때 순서를 다시 본다.
+`SyncService` 는 `SyncResourceType` 선언 순서대로, 부모를 자식보다 먼저 적용한다. 프로그램 아이템은 DB 가 프로그램과 함께 지우므로(`ON DELETE CASCADE`) 프로그램 삭제는 FK 에 걸리지 않는다. 다만 한 operation 에 PROGRAM DELETE 와 그 프로그램의 PROGRAM_ITEM DELETE 가 함께 오면, 프로그램을 먼저 지운 뒤 아이템을 지우다 `DataIntegrityViolationException` 으로 500 이 난다. 워크아웃도 프로그램이나 아이템과 함께 지워지므로 PROGRAM DELETE 나 PROGRAM_ITEM DELETE 가 WORKOUT DELETE 와 함께 와도 같다. 지금 클라이언트는 프로그램을 지울 때 WORKOUT DELETE 를 함께 보내지만, 부모 DELETE 만 보내기로 했다(`SCHEMA_CHANGES.md`). 이제 이 조합은 클라이언트가 규칙을 어긴 경우이므로 500 대신 400 으로 거부할지 정한다. `USER` 도 선언은 맨 앞이지만 선택한 헬스장, 프로그램, 워크아웃을 참조하므로, USER 동기화를 붙일 때 순서를 다시 본다.
 
 ### 11. sortKey 가 겹친 push 를 어떻게 풀지 정한다
 
@@ -71,6 +71,6 @@
 
 ### 12. 워크아웃을 동기화한다
 
-- [ ] WORKOUT 의 UPDATE, DELETE 와 WORKOUT_EXERCISE, WORKOUT_SET 을 각자 자원으로 만든다. WORKOUT 생성은 만들었다(`docs/sync-push-workout-create.md`).
+- [ ] WORKOUT_EXERCISE, WORKOUT_SET 을 각자 자원으로 만든다. WORKOUT 의 생성, 이름 수정, 삭제는 만들었다(`docs/sync-push-workout-create.md`, `sync-push-workout-update.md`, `sync-push-workout-delete.md`).
 
 FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 워크아웃을 모르므로 PROGRAM_ITEM 에는 `workoutId` 가 없고, 휴식일은 워크아웃 행이 없는 아이템이다. 프로그램을 지우면 아이템, 워크아웃, 운동, 세트가 DB cascade 로 함께 지워진다. 워크아웃은 적용할 때 자기 아이템을 확인하므로, `SyncResourceType` 에서 `WORKOUT`, `WORKOUT_EXERCISE`, `WORKOUT_SET` 을 `PROGRAM_ITEM` 뒤로 옮겼다. 단일 워크아웃은 아직 다루지 않는다. 허용할 때 `program_item_id` 의 not null 을 풀거나 단일 워크아웃을 감싸는 프로그램을 둔다.

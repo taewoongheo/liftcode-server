@@ -69,6 +69,21 @@ class SyncPushProgramItemDeleteTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("아이템을 지우면 그 Workout 도 함께 지우고, change log 에는 아이템의 DELETE 만 기록한다")
+    void deleteWorkoutWithItem() {
+        User user = newUser();
+        UUID itemId = givenProgramItem(user, givenProgram(user, "ProgramA"), "V0");
+        UUID workoutId = givenWorkout(user, itemId, "Push");
+
+        PushResponse response = push(user, programItemDelete(itemId, 0));
+        flushAndClear();
+
+        assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
+        assertThat(workoutRepository.existsById(workoutId)).isFalse();
+        assertThat(loggedChanges(response)).containsExactly(new SyncChange(PROGRAM_ITEM, itemId, DELETE, 1, null));
+    }
+
+    @Test
     @DisplayName("같은 operation 에서 앞서 지운 아이템의 sortKey 로 새 아이템을 만들 수 있다")
     void reuseSortKeyOfItemDeletedEarlierInOperation() {
         User user = newUser();

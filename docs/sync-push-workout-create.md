@@ -1,6 +1,6 @@
 # Sync push: create a workout
 
-**Status.** Describes the create that the tests in `SyncPushWorkoutCreateTest`, `SyncPushWorkoutCreateValidationTest`, `SyncPushProgramDeleteTest`, and `SyncPullTest` cover. Workout updates and deletes, and the workout's exercises and sets, are not synced yet. Standalone workouts, which have no program item, are not supported yet.
+**Status.** Describes the create that the tests in `SyncPushWorkoutCreateTest`, `SyncPushWorkoutCreateValidationTest`, `SyncPushProgramDeleteTest`, and `SyncPullTest` cover. Updates and deletes are described in `sync-push-workout-update.md` and `sync-push-workout-delete.md`. The workout's exercises and sets are not synced yet. Standalone workouts, which have no program item, are not supported yet.
 
 ## Request
 
@@ -53,7 +53,7 @@ Both keys are required and cannot be null. The workout's exercises and sets are 
 ## Server processing
 
 1. If the operation ID was already applied, return the stored result.
-2. Reject the request with 400 if `baseVersion` is not null, a key is missing, null, or unknown, `name` is too short or too long, or the change kind is not `CREATE`.
+2. Reject the request with 400 if `baseVersion` is not null, a key is missing, null, or unknown, or `name` is too short or too long.
 3. If a workout with the same ID exists and belongs to the user, respond with `CONFLICT` and its current version, as program creates do. If it belongs to another user, reject the request with 400.
 4. Apply the operation's changes with each parent before its children, whatever order the client sent them in. `SyncResourceType` declares `WORKOUT` after `PROGRAM_ITEM`, so a program is applied first, then its items, then their workouts.
 5. When applying the workout, reject the request with 400 if the item does not exist, including one that another device deleted, or belongs to another user, or if the item already has a workout. A workout created earlier in the same operation counts.
@@ -108,5 +108,4 @@ Pull returns a workout that still exists with this state:
 
 ## Known gaps
 
-- An operation that deletes a program and one of its workouts fails with 500 (todo item 10). The current client sends exactly this when it deletes a program.
-- A user's selected workout (`users.workoutId`) has a foreign key without `ON DELETE`, so deleting a program whose workout is selected fails with 500 (todo item 7).
+See `sync-push-workout-delete.md` for the gaps when workouts are deleted with their program.

@@ -213,6 +213,27 @@ class SyncPullTest extends SyncPullTestSupport {
     }
 
     @Test
+    @DisplayName("따로 지운 Workout 은 DELETE 의 버전과 occurredAt 을 담고 state 없이 돌려주며, 아이템은 그대로 돌려준다")
+    void returnDeletedWorkout() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        UUID workoutId = UUID.randomUUID();
+        pushed(user,
+                programCreate(programId, programValues("ProgramA")),
+                programItemCreate(itemId, programId, "V0"),
+                workoutCreate(workoutId, itemId, "Push"));
+        pushFrom(user, UUID.randomUUID(), DELETED_AT, workoutDelete(workoutId, 0));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).containsExactly(
+                PullResource.existing(PROGRAM, programId, 0, new ProgramState("ProgramA", Instant.parse(STARTED_AT))),
+                PullResource.existing(PROGRAM_ITEM, itemId, 0, new ProgramItemState(programId, "V0")),
+                PullResource.deleted(WORKOUT, workoutId, 1, DELETED_AT));
+    }
+
+    @Test
     @DisplayName("Program 과 함께 지워진 Workout 도 상태 없이 건너뛴다")
     void skipWorkoutDeletedWithProgram() {
         User user = newUser();

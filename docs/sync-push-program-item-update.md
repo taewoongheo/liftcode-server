@@ -82,4 +82,4 @@ Pull returns the item's state with the new key, in the shape described in `sync-
 ## Differences from the current client
 
 - The client sends a reorder as a program update with the whole `itemList`, and renumbers every item's integer `position`. The server takes one `PROGRAM_ITEM` update for the moved item only.
-- The client changes an item's workout in the same `itemList`. The server does not accept `workoutId` yet.
+- The client sets an item's `workoutId` in the same `itemList` when it turns a rest day into a workout day or back. The server rejects `workoutId`; a workout names its item, so the client creates or deletes the `WORKOUT` instead (`sync-push-workout-create.md`, `sync-push-workout-delete.md`).

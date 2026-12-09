@@ -37,6 +37,10 @@ public class Workout extends VersionedEntity {
         this.name = name;
     }
 
+    public void changeName(@NonNull String name) {
+        this.name = name;
+    }
+
     @ManyToOne(fetch = LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
