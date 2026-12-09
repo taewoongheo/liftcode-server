@@ -169,7 +169,7 @@ class ProgramItemSyncHandler implements SyncHandler {
                 requireUnusedSortKey(program, parsedValues.sortKey());
 
                 ProgramItem item = programItemRepository.save(
-                        new ProgramItem(pushChange.resourceId(), program, parsedValues.sortKey(), null));
+                        new ProgramItem(pushChange.resourceId(), program, parsedValues.sortKey()));
 
                 return new SyncChange(
                         pushChange.resourceType(),

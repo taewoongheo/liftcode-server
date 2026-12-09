@@ -43,7 +43,7 @@
 
 - [ ] 프로그램 선택을 동기화할 때, 선택된 프로그램을 지우면 `users.program_id` 를 어떻게 비울지 정한다.
 
-`users.program_id` 는 `ON DELETE` 동작이 없는 FK 라서 선택된 프로그램을 지우면 FK 위반으로 500 이 난다. 지금은 선택을 설정하는 코드가 없어 생기지 않는다. 서비스에서 비우는 방법과 `ON DELETE SET NULL` 이 있다. `ON DELETE SET NULL` 은 DB 가 행을 바꾸므로 User 의 버전이 오르지 않는다. `User.defaultGym` 의 TODO 가 서비스에서 비우기로 한 것도 같은 이유다.
+`users.program_id` 는 `ON DELETE` 동작이 없는 FK 라서 선택된 프로그램을 지우면 FK 위반으로 500 이 난다. 지금은 선택을 설정하는 코드가 없어 생기지 않는다. 서비스에서 비우는 방법과 `ON DELETE SET NULL` 이 있다. `ON DELETE SET NULL` 은 DB 가 행을 바꾸므로 User 의 버전이 오르지 않는다. `User.defaultGym` 의 TODO 가 서비스에서 비우기로 한 것도 같은 이유다. 선택된 워크아웃(`users.workoutId`)도 같은 FK 라서, 그 워크아웃이 프로그램과 함께 DB cascade 로 지워지면 500 이 난다.
 
 ### 8. 삭제된 ID 로 다시 CREATE 하면 어떻게 할지 정한다
 
@@ -61,7 +61,7 @@
 
 - [ ] 한 operation 의 변경을 적용하는 순서를 change kind 별로 나눈다.
 
-`SyncService` 는 `SyncResourceType` 선언 순서대로, 부모를 자식보다 먼저 적용한다. 프로그램 아이템은 DB 가 프로그램과 함께 지우므로(`ON DELETE CASCADE`) 프로그램 삭제는 FK 에 걸리지 않는다. 다만 한 operation 에 PROGRAM DELETE 와 그 프로그램의 PROGRAM_ITEM DELETE 가 함께 오면, 프로그램을 먼저 지운 뒤 아이템을 지우다 `DataIntegrityViolationException` 으로 500 이 난다. 지금 클라이언트는 프로그램을 지울 때 아이템 변경을 보내지 않는다. `USER` 도 선언은 맨 앞이지만 선택한 헬스장, 프로그램, 워크아웃을 참조하므로, USER 동기화를 붙일 때 순서를 다시 본다.
+`SyncService` 는 `SyncResourceType` 선언 순서대로, 부모를 자식보다 먼저 적용한다. 프로그램 아이템은 DB 가 프로그램과 함께 지우므로(`ON DELETE CASCADE`) 프로그램 삭제는 FK 에 걸리지 않는다. 다만 한 operation 에 PROGRAM DELETE 와 그 프로그램의 PROGRAM_ITEM DELETE 가 함께 오면, 프로그램을 먼저 지운 뒤 아이템을 지우다 `DataIntegrityViolationException` 으로 500 이 난다. 워크아웃도 프로그램과 함께 지워지므로 PROGRAM DELETE 와 WORKOUT DELETE 가 함께 와도 같다. 지금 클라이언트는 프로그램을 지울 때 WORKOUT DELETE 를 함께 보내지만, 부모 DELETE 만 보내기로 했다(`SCHEMA_CHANGES.md`). 이제 이 조합은 클라이언트가 규칙을 어긴 경우이므로 500 대신 400 으로 거부할지 정한다. `USER` 도 선언은 맨 앞이지만 선택한 헬스장, 프로그램, 워크아웃을 참조하므로, USER 동기화를 붙일 때 순서를 다시 본다.
 
 ### 11. sortKey 가 겹친 push 를 어떻게 풀지 정한다
 
@@ -69,8 +69,8 @@
 
 같은 프로그램에 이미 있는 sortKey 로 아이템을 만들거나 옮기면 400 으로 push 전체를 거부한다. 클라이언트는 같은 operation 을 계속 다시 보내므로 큐가 거기서 멈춘다. 클라이언트가 이웃 키 사이의 무작위 지점으로 키를 만들면(`SCHEMA_CHANGES.md`) 거의 생기지 않는다.
 
-### 12. 아이템에 워크아웃을 연결한다
+### 12. 워크아웃을 동기화한다
 
-- [ ] 워크아웃 동기화를 만들 때 PROGRAM_ITEM 에 `workoutId` 를 추가한다.
+- [ ] WORKOUT 의 UPDATE, DELETE 와 WORKOUT_EXERCISE, WORKOUT_SET 을 각자 자원으로 만든다. WORKOUT 생성은 만들었다(`docs/sync-push-workout-create.md`).
 
-휴식일 아이템은 워크아웃이 없다. 아이템을 지울 때 워크아웃을 어떻게 지울지도 함께 정한다. `program_items.workout_id` 는 아이템이 워크아웃을 가리키는 FK 라서, DB cascade 로는 아이템이 지워져도 워크아웃이 지워지지 않는다. `SyncValuesReader.readAll` 은 null 값을 거부하므로 휴식일을 어떻게 보낼지 함께 정한다. 워크아웃 참조는 프로그램 참조처럼 적용할 때 확인한다. `WORKOUT` 은 이미 `PROGRAM_ITEM` 보다 앞에 선언돼 있다.
+FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 워크아웃을 모르므로 PROGRAM_ITEM 에는 `workoutId` 가 없고, 휴식일은 워크아웃 행이 없는 아이템이다. 프로그램을 지우면 아이템, 워크아웃, 운동, 세트가 DB cascade 로 함께 지워진다. 워크아웃은 적용할 때 자기 아이템을 확인하므로, `SyncResourceType` 에서 `WORKOUT`, `WORKOUT_EXERCISE`, `WORKOUT_SET` 을 `PROGRAM_ITEM` 뒤로 옮겼다. 단일 워크아웃은 아직 다루지 않는다. 허용할 때 `program_item_id` 의 not null 을 풀거나 단일 워크아웃을 감싸는 프로그램을 둔다.

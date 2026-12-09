@@ -7,6 +7,9 @@ import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
 import com.liftcode.liftcode_server.sync.dto.push.PushResult;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.SetType;
+import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
+import com.liftcode.liftcode_server.workout.domain.WorkoutSet;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -65,6 +68,29 @@ class SyncPushProgramDeleteTest extends SyncPushTestSupport {
 
         assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
         assertThat(programItemRepository.findAllById(List.of(first, second))).isEmpty();
+        assertThat(loggedChanges(response))
+                .containsExactly(new SyncChange(PROGRAM, programId, DELETE, 1, null));
+    }
+
+    @Test
+    @DisplayName("Program 을 지우면 아이템의 Workout 과 그 운동, 세트까지 함께 지우고, change log 에는 Program 의 DELETE 만 기록한다")
+    void deleteWorkoutTreeWithProgram() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        UUID workoutId = givenWorkout(user, givenProgramItem(user, programId, "V0"), "Push");
+        WorkoutExercise exercise = new WorkoutExercise(UUID.randomUUID(), findWorkout(workoutId), "bench-press", "V0", false);
+        WorkoutSet set = new WorkoutSet(UUID.randomUUID(), exercise, SetType.WORKING, "V0");
+        em.persist(exercise);
+        em.persist(set);
+        flushAndClear();
+
+        PushResponse response = push(user, programDelete(programId, 0));
+        flushAndClear();
+
+        assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
+        assertThat(workoutRepository.existsById(workoutId)).isFalse();
+        assertThat(em.find(WorkoutExercise.class, exercise.getId())).isNull();
+        assertThat(em.find(WorkoutSet.class, set.getId())).isNull();
         assertThat(loggedChanges(response))
                 .containsExactly(new SyncChange(PROGRAM, programId, DELETE, 1, null));
     }

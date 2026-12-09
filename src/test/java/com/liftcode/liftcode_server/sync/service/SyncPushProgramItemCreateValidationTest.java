@@ -100,7 +100,7 @@ class SyncPushProgramItemCreateValidationTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("values 에 workoutId 처럼 아직 지원하지 않는 키가 있으면 요청을 거부한다")
+    @DisplayName("values 에 workoutId 처럼 모르는 키가 있으면 요청을 거부한다")
     void rejectUnknownKey() {
         User user = newUser();
         UUID programId = givenProgram(user, "ProgramA");

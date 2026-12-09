@@ -41,7 +41,7 @@ Program items use the same endpoint and request shape as programs: `POST /sync/{
 | `programId` | UUID | The item's program. It exists on the server or is created in the same operation. |
 | `sortKey` | string | The item's position in the program, as a fractional index. Items sort in ascending key order. |
 
-Both keys are required and cannot be null. An item cannot reference a workout yet; `workoutId` is added when workouts are synced.
+Both keys are required and cannot be null. An item does not reference its workout; a workout references its item with `programItemId` (see `sync-push-workout-create.md`).
 
 The client generates the key at a random point between the keys of the item's neighbors, not at their midpoint (see "Fractional indexing for ordered items" in `SCHEMA_CHANGES.md`). The server only checks that the key is canonical: at least two base-62 digits, not `00`, and no trailing `0` beyond the first two digits.
 
@@ -91,7 +91,7 @@ Pull returns an item that still exists with this state:
 ## Differences from the current client
 
 - The client sends items inside the program's values as `itemList` with integer `position`, and `removedItemIds` on update. The server takes one `PROGRAM_ITEM` change per item with a string `sortKey`.
-- The client links a workout to an item with `workoutId`, and a rest day has a null `workoutId`. The server does not accept `workoutId` yet.
+- The client links a workout to an item with `workoutId`, and a rest day has a null `workoutId`. The server rejects `workoutId`: a workout names its item instead, and a rest day is an item without a workout.
 
 ## Known gaps
 

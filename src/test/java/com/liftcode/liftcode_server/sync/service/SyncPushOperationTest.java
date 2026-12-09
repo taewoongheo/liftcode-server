@@ -13,7 +13,7 @@ import java.util.UUID;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
-import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -40,11 +40,12 @@ class SyncPushOperationTest extends SyncPushTestSupport {
     void rejectOperationWithUnsupportedChange() {
         User user = newUser();
         PushChange program = programCreate(programValues("ProgramA"));
-        PushChange workout = new PushChange(WORKOUT, UUID.randomUUID(), CREATE, null, Map.of("name", "WorkoutA"));
+        PushChange exercise = new PushChange(
+                WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, null, Map.of("exerciseKey", "bench-press"));
 
-        assertThatThrownBy(() -> push(user, program, workout))
+        assertThatThrownBy(() -> push(user, program, exercise))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("WORKOUT");
+                .hasMessageContaining("WORKOUT_EXERCISE");
 
         assertThat(programRepository.findById(program.resourceId())).isEmpty();
         assertThat(changeLogCount(user)).isZero();

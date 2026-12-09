@@ -6,6 +6,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +39,7 @@ public class WorkoutExercise extends OrderedItem {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "workout_id", nullable = false)
+    @OnDelete(action = OnDeleteAction.CASCADE)
     private Workout workout;
 
     @OneToMany(mappedBy = "workoutExercise", cascade = ALL)

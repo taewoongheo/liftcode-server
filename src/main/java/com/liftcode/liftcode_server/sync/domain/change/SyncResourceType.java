@@ -3,7 +3,7 @@ package com.liftcode.liftcode_server.sync.domain.change;
 /**
  * The resource types that sync handles. The declaration order is the order in which an operation's changes
  * are applied, so a type must be declared after every type it references: {@code PROGRAM_ITEM} after
- * {@code PROGRAM}, {@code WORKOUT_SET} after {@code WORKOUT_EXERCISE}. Reordering the constants changes
+ * {@code PROGRAM}, {@code WORKOUT} after {@code PROGRAM_ITEM}, {@code WORKOUT_SET} after {@code WORKOUT_EXERCISE}. Reordering the constants changes
  * which operations can be applied.
  */
 public enum SyncResourceType {
@@ -20,11 +20,11 @@ public enum SyncResourceType {
     REST_TIMER_EXERCISE_OVERRIDE,
     WARMUP_SCHEME,
     EXERCISE_NOTE,
+    PROGRAM,
+    PROGRAM_ITEM,
     WORKOUT,
     WORKOUT_EXERCISE,
     WORKOUT_SET,
-    PROGRAM,
-    PROGRAM_ITEM,
     TRAINING_LOG,
     EXERCISE_LOG,
     SET_LOG

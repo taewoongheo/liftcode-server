@@ -1,5 +1,6 @@
 package com.liftcode.liftcode_server.workout.domain;
 
+import com.liftcode.liftcode_server.program.domain.ProgramItem;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.common.domain.VersionedEntity;
 import jakarta.persistence.*;
@@ -7,6 +8,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,12 +24,16 @@ import static jakarta.persistence.FetchType.LAZY;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Workout extends VersionedEntity {
 
+    /** The longest name allowed, counted in characters after removing surrounding spaces. */
+    public static final int MAX_NAME_LENGTH = 40;
+
     @Id
     private UUID id;
 
-    public Workout(@NonNull UUID id, @NonNull User user, @NonNull String name) {
+    public Workout(@NonNull UUID id, @NonNull User user, @NonNull ProgramItem programItem, @NonNull String name) {
         this.id = id;
         this.user = user;
+        this.programItem = programItem;
         this.name = name;
     }
 
@@ -34,10 +41,16 @@ public class Workout extends VersionedEntity {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    // 단일 workout 을 허용할 시 optional = false 제거 또는 암묵적 program 으로 구현
+    @OneToOne(fetch = LAZY, optional = false)
+    @JoinColumn(name = "program_item_id", nullable = false, unique = true)
+    @OnDelete(action = OnDeleteAction.CASCADE)
+    private ProgramItem programItem;
+
     @OneToMany(mappedBy = "workout", cascade = ALL)
     @OrderBy("sortKey ASC")
     private List<WorkoutExercise> workoutExercises = new ArrayList<>();
 
-    @Column(nullable = false, check = @CheckConstraint(constraint = "length(trim(name)) between 1 and 40"))
+    @Column(nullable = false, check = @CheckConstraint(constraint = "length(trim(name)) between 1 and " + MAX_NAME_LENGTH))
     private String name;
 }

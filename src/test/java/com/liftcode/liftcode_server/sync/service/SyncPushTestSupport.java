@@ -12,6 +12,8 @@ import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
 import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
+import com.liftcode.liftcode_server.workout.domain.Workout;
+import com.liftcode.liftcode_server.workout.repository.WorkoutRepository;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,6 +29,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DEL
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 
 /**
  * Shared setup and helpers for {@link SyncService#push} tests.
@@ -46,6 +49,9 @@ abstract class SyncPushTestSupport {
 
     @Autowired
     protected ProgramItemRepository programItemRepository;
+
+    @Autowired
+    protected WorkoutRepository workoutRepository;
 
     @Autowired
     protected SyncChangeLogRepository syncChangeLogRepository;
@@ -82,6 +88,17 @@ abstract class SyncPushTestSupport {
         push(user, programItemCreate(itemId, programId, sortKey));
         flushAndClear();
         return itemId;
+    }
+
+    /**
+     * Creates a workout at version 0 for the item and clears the persistence context,
+     * so the next push reads the workout from the database.
+     */
+    protected UUID givenWorkout(User user, UUID itemId, String name) {
+        UUID workoutId = UUID.randomUUID();
+        push(user, workoutCreate(workoutId, itemId, name));
+        flushAndClear();
+        return workoutId;
     }
 
     // ---- Requests ----
@@ -133,6 +150,14 @@ abstract class SyncPushTestSupport {
         return Map.of("programId", programId.toString(), "sortKey", sortKey);
     }
 
+    protected static PushChange workoutCreate(UUID workoutId, UUID itemId, String name) {
+        return new PushChange(WORKOUT, workoutId, CREATE, null, workoutValues(itemId, name));
+    }
+
+    protected static Map<String, Object> workoutValues(UUID itemId, String name) {
+        return Map.of("programItemId", itemId.toString(), "name", name);
+    }
+
     // ---- Reads ----
 
     /** Writes pending changes and clears the persistence context, as if the next push were a separate request. */
@@ -147,6 +172,10 @@ abstract class SyncPushTestSupport {
 
     protected ProgramItem findProgramItem(UUID itemId) {
         return programItemRepository.findById(itemId).orElseThrow();
+    }
+
+    protected Workout findWorkout(UUID workoutId) {
+        return workoutRepository.findById(workoutId).orElseThrow();
     }
 
     /** Returns the changes recorded for the first operation of the response. */

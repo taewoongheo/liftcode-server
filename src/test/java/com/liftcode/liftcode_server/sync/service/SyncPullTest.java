@@ -7,6 +7,7 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResponse;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.dto.WorkoutState;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +23,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DEL
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -141,6 +143,26 @@ class SyncPullTest extends SyncPullTestSupport {
     }
 
     @Test
+    @DisplayName("아이템의 Workout 은 아이템 상태 다음에 programItemId 와 name 을 담은 상태로 돌려준다")
+    void returnWorkoutState() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        UUID workoutId = UUID.randomUUID();
+        pushed(user,
+                workoutCreate(workoutId, itemId, "Push"),
+                programItemCreate(itemId, programId, "V0"),
+                programCreate(programId, programValues("ProgramA")));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).containsExactly(
+                PullResource.existing(PROGRAM, programId, 0, new ProgramState("ProgramA", Instant.parse(STARTED_AT))),
+                PullResource.existing(PROGRAM_ITEM, itemId, 0, new ProgramItemState(programId, "V0")),
+                PullResource.existing(WORKOUT, workoutId, 0, new WorkoutState(itemId, "Push")));
+    }
+
+    @Test
     @DisplayName("삭제된 Program 은 DELETE 의 버전과 그 operation 의 occurredAt 을 담고 state 없이 돌려준다")
     void returnDeletedStateFromDelete() {
         User user = newUser();
@@ -187,6 +209,28 @@ class SyncPullTest extends SyncPullTestSupport {
                 .flatExtracting(PullOperation::changes)
                 .extracting(PullChange::resourceType, PullChange::changeKind)
                 .containsExactly(tuple(PROGRAM, CREATE), tuple(PROGRAM_ITEM, CREATE), tuple(PROGRAM, DELETE));
+        assertThat(response.resources()).containsExactly(PullResource.deleted(PROGRAM, programId, 1, DELETED_AT));
+    }
+
+    @Test
+    @DisplayName("Program 과 함께 지워진 Workout 도 상태 없이 건너뛴다")
+    void skipWorkoutDeletedWithProgram() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        pushed(user,
+                programCreate(programId, programValues("ProgramA")),
+                programItemCreate(itemId, programId, "V0"),
+                workoutCreate(UUID.randomUUID(), itemId, "Push"));
+        pushFrom(user, UUID.randomUUID(), DELETED_AT, programDelete(programId, 0));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.operations())
+                .flatExtracting(PullOperation::changes)
+                .extracting(PullChange::resourceType, PullChange::changeKind)
+                .containsExactly(
+                        tuple(PROGRAM, CREATE), tuple(PROGRAM_ITEM, CREATE), tuple(WORKOUT, CREATE), tuple(PROGRAM, DELETE));
         assertThat(response.resources()).containsExactly(PullResource.deleted(PROGRAM, programId, 1, DELETED_AT));
     }
 

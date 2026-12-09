@@ -46,7 +46,6 @@ class SyncPushProgramItemCreateTest extends SyncPushTestSupport {
         ProgramItem item = findProgramItem(firstItem);
         assertThat(item.getProgram().getId()).isEqualTo(programId);
         assertThat(item.getSortKey()).isEqualTo("V0");
-        assertThat(item.getWorkout()).isNull();
     }
 
     @Test
