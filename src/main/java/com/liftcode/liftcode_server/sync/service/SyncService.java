@@ -40,6 +40,10 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DEL
 import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.APPLIED;
 import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.CONFLICT;
 
+/**
+ * Pushes a device's changes to the server and pulls the changes that devices pushed. Each resource type has a
+ * {@link SyncHandler} that checks and applies its changes, and this service runs them in one transaction.
+ */
 @Slf4j
 @Service
 @Transactional(readOnly = true)
@@ -64,6 +68,12 @@ public class SyncService {
                 .collect(Collectors.toMap(SyncHandler::resourceType, Function.identity()));
     }
 
+    /**
+     * Applies the operations in order and returns a result for each. An operation with a conflict applies nothing,
+     * and the push stops there: the operations before it stay applied, and the client pulls before it sends the
+     * rest again. A request the server can never apply throws {@link InvalidRequestException}, which rolls back
+     * the whole push. An operation that was already applied returns its stored result, so a client can retry.
+     */
     @Transactional
     public PushResponse push(UUID userId, PushRequest request) {
 
@@ -96,6 +106,11 @@ public class SyncService {
         return new PushResponse(results);
     }
 
+    /**
+     * Returns the change log entries after the device's cursor, with the current state of each resource they
+     * changed. The device's own entries come back too, so it can drop queued operations whose push response it
+     * never received.
+     */
     @Transactional
     public PullResponse pull(UUID userId, PullRequest request) {
         UUID deviceId = request.deviceId();
@@ -252,6 +267,7 @@ public class SyncService {
         return conflicts;
     }
 
+    /** Applies an operation that has no conflict, and records its changes as one change log entry. */
     private PushResult apply(User user, UUID deviceId, PushOperation operation, List<ParsedChange> changes) {
         List<SyncChange> syncChanges = new ArrayList<>();
         for (ParsedChange change : inApplyOrder(changes)) {
@@ -284,6 +300,7 @@ public class SyncService {
                 .toList();
     }
 
+    /** Builds the result from the change log entry, so a retried operation gets the result it got the first time. */
     private static PushResult appliedResult(SyncChangeLog changeLog) {
         List<ResourceVersion> resources = changeLog.getChanges().stream()
                 .map(change -> new ResourceVersion(change.resourceType(), change.resourceId(), change.version()))

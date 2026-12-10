@@ -46,6 +46,7 @@ public class WorkoutExercise extends OrderedItem {
         this.exerciseKey = exerciseKey;
     }
 
+    /** Links or unlinks the exercise. A client changes both exercises of a pair in one operation. */
     public void changeSupersetWith(@NonNull SupersetPartner supersetWith) {
         this.supersetWith = supersetWith;
     }

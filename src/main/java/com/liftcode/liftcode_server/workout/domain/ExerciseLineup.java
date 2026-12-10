@@ -42,6 +42,7 @@ public final class ExerciseLineup {
 
     private final List<Slot> slots;
 
+    /** Sorts the slots by {@code sortKey}, the order the workout shows its exercises in. */
     public ExerciseLineup(Collection<Slot> slots) {
         // The database orders sort keys byte by byte (collation "C"). Canonical keys are ASCII, so String order
         // is the same.
