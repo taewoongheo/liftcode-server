@@ -13,6 +13,8 @@ import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
 import com.liftcode.liftcode_server.workout.domain.Workout;
+import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
+import com.liftcode.liftcode_server.workout.repository.WorkoutExerciseRepository;
 import com.liftcode.liftcode_server.workout.repository.WorkoutRepository;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPD
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
 
 /**
  * Shared setup and helpers for {@link SyncService#push} tests.
@@ -52,6 +55,9 @@ abstract class SyncPushTestSupport {
 
     @Autowired
     protected WorkoutRepository workoutRepository;
+
+    @Autowired
+    protected WorkoutExerciseRepository workoutExerciseRepository;
 
     @Autowired
     protected SyncChangeLogRepository syncChangeLogRepository;
@@ -99,6 +105,21 @@ abstract class SyncPushTestSupport {
         push(user, workoutCreate(workoutId, itemId, name));
         flushAndClear();
         return workoutId;
+    }
+
+    /** Creates a workout at version 0 in a new program with one item. */
+    protected UUID givenWorkout(User user, String name) {
+        return givenWorkout(user, givenProgramItem(user, givenProgram(user, "ProgramA"), "V0"), name);
+    }
+
+    /**
+     * Creates an exercise at version 0 in the workout and clears the persistence context,
+     * so the next push reads the exercise from the database.
+     */
+    protected UUID givenWorkoutExercise(User user, UUID workoutId, String exerciseKey, String sortKey) {
+        push(user, workoutExerciseCreate(workoutId, exerciseKey, sortKey));
+        flushAndClear();
+        return WorkoutExercise.idOf(workoutId, exerciseKey);
     }
 
     // ---- Requests ----
@@ -166,6 +187,29 @@ abstract class SyncPushTestSupport {
         return Map.of("programItemId", itemId.toString(), "name", name);
     }
 
+    /** Creates the exercise with the ID derived from the workout and the exercise key, as every client must. */
+    protected static PushChange workoutExerciseCreate(UUID workoutId, String exerciseKey, String sortKey) {
+        return new PushChange(WORKOUT_EXERCISE, WorkoutExercise.idOf(workoutId, exerciseKey), CREATE, null,
+                workoutExerciseValues(workoutId, exerciseKey, sortKey, false));
+    }
+
+    protected static PushChange workoutExerciseUpdate(UUID exerciseId, int baseVersion, Map<String, Object> values) {
+        return new PushChange(WORKOUT_EXERCISE, exerciseId, UPDATE, baseVersion, values);
+    }
+
+    protected static PushChange workoutExerciseDelete(UUID exerciseId, int baseVersion) {
+        return new PushChange(WORKOUT_EXERCISE, exerciseId, DELETE, baseVersion, null);
+    }
+
+    protected static Map<String, Object> workoutExerciseValues(
+            UUID workoutId, String exerciseKey, String sortKey, boolean supersetWithNext) {
+        return Map.of(
+                "workoutId", workoutId.toString(),
+                "exerciseKey", exerciseKey,
+                "sortKey", sortKey,
+                "supersetWithNext", supersetWithNext);
+    }
+
     // ---- Reads ----
 
     /** Writes pending changes and clears the persistence context, as if the next push were a separate request. */
@@ -184,6 +228,10 @@ abstract class SyncPushTestSupport {
 
     protected Workout findWorkout(UUID workoutId) {
         return workoutRepository.findById(workoutId).orElseThrow();
+    }
+
+    protected WorkoutExercise findWorkoutExercise(UUID exerciseId) {
+        return workoutExerciseRepository.findById(exerciseId).orElseThrow();
     }
 
     /** Returns the changes recorded for the first operation of the response. */

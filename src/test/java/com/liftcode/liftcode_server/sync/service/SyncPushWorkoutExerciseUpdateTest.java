@@ -1,0 +1,103 @@
+package com.liftcode.liftcode_server.sync.service;
+
+import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
+import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
+import com.liftcode.liftcode_server.sync.dto.push.PushResult;
+import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
+import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
+import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.APPLIED;
+import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.CONFLICT;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@DisplayName("WorkoutExercise 수정 push")
+class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
+
+    @Test
+    @DisplayName("sortKey 를 바꾸면 운동을 옮기고 버전 1 로 기록한다")
+    void moveExercise() {
+        User user = newUser();
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+
+        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "k0")));
+        flushAndClear();
+
+        PushResult result = response.results().get(0);
+        assertThat(result.status()).isEqualTo(APPLIED);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, exerciseId, 1));
+        assertThat(findWorkoutExercise(exerciseId).getSortKey()).isEqualTo("k0");
+        assertThat(loggedChanges(response))
+                .containsExactly(new SyncChange(WORKOUT_EXERCISE, exerciseId, UPDATE, 1, Map.of("sortKey", "k0")));
+    }
+
+    @Test
+    @DisplayName("supersetWithNext 를 바꾸면 버전 1 로 반영한다")
+    void connectSuperset() {
+        User user = newUser();
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+
+        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("supersetWithNext", true)));
+        flushAndClear();
+
+        WorkoutExercise exercise = findWorkoutExercise(exerciseId);
+        assertThat(exercise.isSupersetWithNext()).isTrue();
+        assertThat(exercise.getVersion()).isEqualTo(1);
+        assertThat(loggedChanges(response)).containsExactly(
+                new SyncChange(WORKOUT_EXERCISE, exerciseId, UPDATE, 1, Map.of("supersetWithNext", true)));
+    }
+
+    @Test
+    @DisplayName("지금과 같은 값을 보내면 반영하되 버전은 그대로다")
+    void keepVersionForSameValues() {
+        User user = newUser();
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+
+        PushResponse response = push(user,
+                workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "V0", "supersetWithNext", false)));
+        flushAndClear();
+
+        PushResult result = response.results().get(0);
+        assertThat(result.status()).isEqualTo(APPLIED);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, exerciseId, 0));
+    }
+
+    @Test
+    @DisplayName("운동을 수정해도 Workout 과 다른 운동의 버전은 그대로다")
+    void keepWorkoutAndOtherExercises() {
+        User user = newUser();
+        UUID workoutId = givenWorkout(user, "Push");
+        UUID moved = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
+        UUID kept = givenWorkoutExercise(user, workoutId, "barbell-squat", "k0");
+
+        push(user, workoutExerciseUpdate(moved, 0, Map.of("sortKey", "z0")));
+        flushAndClear();
+
+        assertThat(findWorkout(workoutId).getVersion()).isEqualTo(0);
+        assertThat(findWorkoutExercise(kept).getVersion()).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("baseVersion 이 현재 버전과 다르면 CONFLICT 로 응답하고 운동을 바꾸지 않는다")
+    void conflictWhenBaseVersionIsStale() {
+        User user = newUser();
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "k0")));
+        flushAndClear();
+
+        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "z0")));
+        flushAndClear();
+
+        PushResult result = response.results().get(0);
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, exerciseId, 1));
+        assertThat(findWorkoutExercise(exerciseId).getSortKey()).isEqualTo("k0");
+    }
+}

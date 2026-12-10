@@ -7,6 +7,8 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResponse;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
+import com.liftcode.liftcode_server.workout.dto.WorkoutExerciseState;
 import com.liftcode.liftcode_server.workout.dto.WorkoutState;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPD
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -210,6 +213,27 @@ class SyncPullTest extends SyncPullTestSupport {
                 .extracting(PullChange::resourceType, PullChange::changeKind)
                 .containsExactly(tuple(PROGRAM, CREATE), tuple(PROGRAM_ITEM, CREATE), tuple(PROGRAM, DELETE));
         assertThat(response.resources()).containsExactly(PullResource.deleted(PROGRAM, programId, 1, DELETED_AT));
+    }
+
+    @Test
+    @DisplayName("Workout 의 운동은 Workout 상태 다음에 workoutId, exerciseKey, sortKey, supersetWithNext 를 담아 돌려준다")
+    void returnWorkoutExerciseState() {
+        User user = newUser();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        UUID workoutId = UUID.randomUUID();
+        pushed(user,
+                programCreate(programId, programValues("ProgramA")),
+                programItemCreate(itemId, programId, "V0"),
+                workoutCreate(workoutId, itemId, "Push"),
+                workoutExerciseCreate(workoutId, "bench-press", "V0"));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).endsWith(
+                PullResource.existing(WORKOUT, workoutId, 0, new WorkoutState(itemId, "Push")),
+                PullResource.existing(WORKOUT_EXERCISE, WorkoutExercise.idOf(workoutId, "bench-press"), 0,
+                        new WorkoutExerciseState(workoutId, "bench-press", "V0", false)));
     }
 
     @Test

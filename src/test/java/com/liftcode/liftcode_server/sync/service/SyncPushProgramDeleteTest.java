@@ -78,7 +78,7 @@ class SyncPushProgramDeleteTest extends SyncPushTestSupport {
         User user = newUser();
         UUID programId = givenProgram(user, "ProgramA");
         UUID workoutId = givenWorkout(user, givenProgramItem(user, programId, "V0"), "Push");
-        WorkoutExercise exercise = new WorkoutExercise(UUID.randomUUID(), findWorkout(workoutId), "bench-press", "V0", false);
+        WorkoutExercise exercise = new WorkoutExercise(findWorkout(workoutId), "bench-press", "V0", false);
         WorkoutSet set = new WorkoutSet(UUID.randomUUID(), exercise, SetType.WORKING, "V0");
         em.persist(exercise);
         em.persist(set);
