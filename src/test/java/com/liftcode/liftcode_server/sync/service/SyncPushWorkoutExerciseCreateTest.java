@@ -49,19 +49,25 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("ChangeLog 에는 버전 0 과 저장한 값을 기록한다")
+    @DisplayName("슈퍼셋으로 연결한 두 운동을 함께 추가하면 ChangeLog 에 버전 0 과 저장한 값을 기록한다")
     void recordCreateInChangeLog() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID exerciseId = UUID.randomUUID();
-        Map<String, Object> values = workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NEXT);
+        UUID front = UUID.randomUUID();
+        UUID back = UUID.randomUUID();
+        Map<String, Object> frontValues = workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NEXT);
+        Map<String, Object> backValues = workoutExerciseValues(workoutId, "barbell-row", "k0", SupersetPartner.PREVIOUS);
 
-        PushResponse response = push(user, new PushChange(WORKOUT_EXERCISE, exerciseId, CREATE, null, values));
+        PushResponse response = push(user,
+                new PushChange(WORKOUT_EXERCISE, front, CREATE, null, frontValues),
+                new PushChange(WORKOUT_EXERCISE, back, CREATE, null, backValues));
         flushAndClear();
 
-        assertThat(loggedChanges(response))
-                .containsExactly(new SyncChange(WORKOUT_EXERCISE, exerciseId, CREATE, 0, values));
-        assertThat(findWorkoutExercise(exerciseId).getSupersetWith()).isEqualTo(SupersetPartner.NEXT);
+        assertThat(loggedChanges(response)).containsExactly(
+                new SyncChange(WORKOUT_EXERCISE, front, CREATE, 0, frontValues),
+                new SyncChange(WORKOUT_EXERCISE, back, CREATE, 0, backValues));
+        assertThat(findWorkoutExercise(front).getSupersetWith()).isEqualTo(SupersetPartner.NEXT);
+        assertThat(findWorkoutExercise(back).getSupersetWith()).isEqualTo(SupersetPartner.PREVIOUS);
     }
 
     @Test
@@ -77,19 +83,35 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("다른 기기가 같은 Workout 에 같은 운동을 추가했어도 막지 않고 둘 다 반영한다")
-    void keepSameExerciseFromTwoDevices() {
+    @DisplayName("다른 기기가 같은 Workout 에 같은 운동을 먼저 추가했으면 CONFLICT 로 응답하고 그 운동을 담는다")
+    void conflictWhenSameExerciseAdded() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
         UUID first = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
         UUID second = UUID.randomUUID();
 
-        PushResponse response = push(user, workoutExerciseCreate(second, workoutId, "bench-press", "k0"));
+        PushResult result = push(user, workoutExerciseCreate(second, workoutId, "bench-press", "k0")).results().get(0);
         flushAndClear();
 
-        assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
-        assertThat(findWorkoutExercise(first).getExerciseKey()).isEqualTo("bench-press");
-        assertThat(findWorkoutExercise(second).getExerciseKey()).isEqualTo("bench-press");
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, first, 0));
+        assertThat(workoutExerciseRepository.existsById(second)).isFalse();
+    }
+
+    @Test
+    @DisplayName("다른 운동이 이미 쓰는 sortKey 면 CONFLICT 로 응답하고 그 운동을 담는다")
+    void conflictWhenSortKeyTaken() {
+        User user = newUser();
+        UUID workoutId = givenWorkout(user, "Push");
+        UUID holder = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
+        UUID exerciseId = UUID.randomUUID();
+
+        PushResult result = push(user, workoutExerciseCreate(exerciseId, workoutId, "barbell-squat", "V0")).results().get(0);
+        flushAndClear();
+
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, holder, 0));
+        assertThat(workoutExerciseRepository.existsById(exerciseId)).isFalse();
     }
 
     @Test

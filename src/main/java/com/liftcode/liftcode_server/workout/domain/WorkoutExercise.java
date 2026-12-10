@@ -16,9 +16,8 @@ import java.util.UUID;
 import static jakarta.persistence.CascadeType.ALL;
 
 /**
- * An exercise in a workout. Its ID is random, as a program item's is. A workout can have the same exercise twice:
- * two devices that add the same exercise offline both keep theirs, and the user removes one
- * (study/10-deterministic-id-reuse.md).
+ * An exercise in a workout. Its ID is random, as a program item's is. A workout has each exercise once, and a superset
+ * links two adjacent exercises. These rules span several exercises, so {@link ExerciseLineup} checks them.
  */
 @Entity
 @Table(name = "workout_exercises", uniqueConstraints = @UniqueConstraint(columnNames = {"workout_id", "sort_key"}))

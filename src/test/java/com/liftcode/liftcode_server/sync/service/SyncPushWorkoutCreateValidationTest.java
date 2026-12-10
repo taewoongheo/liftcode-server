@@ -4,6 +4,7 @@ import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.workout.domain.Workout;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -63,22 +64,7 @@ class SyncPushWorkoutCreateValidationTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("이미 Workout 이 있는 아이템이면 요청을 거부한다")
-    void rejectItemWithWorkout() {
-        User user = newUser();
-        UUID itemId = givenProgramItem(user, givenProgram(user, "ProgramA"), "V0");
-        givenWorkout(user, itemId, "Push");
-        UUID workoutId = UUID.randomUUID();
-
-        assertThatThrownBy(() -> push(user, workoutCreate(workoutId, itemId, "Pull")))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("already has a workout");
-
-        assertThat(workoutRepository.existsById(workoutId)).isFalse();
-    }
-
-    @Test
-    @DisplayName("한 operation 에서 같은 아이템에 Workout 을 두 개 만들면 요청 전체를 거부한다")
+    @DisplayName("한 operation 에서 같은 아이템에 Workout 을 두 개 만들면 DB 유니크 제약이 push 를 거부한다")
     void rejectTwoWorkoutsForItemInOperation() {
         User user = newUser();
         UUID programId = UUID.randomUUID();
@@ -91,8 +77,7 @@ class SyncPushWorkoutCreateValidationTest extends SyncPushTestSupport {
                 programItemCreate(itemId, programId, "V0"),
                 workoutCreate(first, itemId, "Push"),
                 workoutCreate(second, itemId, "Pull")))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("already has a workout");
+                .isInstanceOf(ConstraintViolationException.class);
     }
 
     @ParameterizedTest

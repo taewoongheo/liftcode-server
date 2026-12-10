@@ -63,18 +63,6 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
         assertThat(findWorkoutExercise(exerciseId).getExerciseKey()).isEqualTo("bench-press");
     }
 
-    @Test
-    @DisplayName("같은 Workout 의 다른 운동이 쓰는 sortKey 면 요청을 거부한다")
-    void rejectUsedSortKey() {
-        User user = newUser();
-        UUID workoutId = givenWorkout(user, "Push");
-        givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-
-        assertThatThrownBy(() -> push(user, workoutExerciseCreate(UUID.randomUUID(), workoutId, "barbell-squat", "V0")))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Sort key already used");
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
     @DisplayName("exerciseKey 가 비어 있거나 공백뿐이면 요청을 거부한다")
@@ -149,5 +137,31 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
         assertThatThrownBy(() -> push(user, change))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("must not have a base version");
+    }
+
+    @Test
+    @DisplayName("한 operation 에서 같은 Workout 에 같은 운동을 두 번 추가하면 요청을 거부한다")
+    void rejectSameExerciseTwiceInOperation() {
+        User user = newUser();
+        UUID workoutId = givenWorkout(user, "Push");
+
+        assertThatThrownBy(() -> push(user,
+                workoutExerciseCreate(UUID.randomUUID(), workoutId, "bench-press", "V0"),
+                workoutExerciseCreate(UUID.randomUUID(), workoutId, "bench-press", "k0")))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("more than once");
+    }
+
+    @Test
+    @DisplayName("짝 없이 슈퍼셋을 연결한 운동을 추가하면 요청을 거부한다")
+    void rejectSupersetWithoutPartner() {
+        User user = newUser();
+        UUID workoutId = givenWorkout(user, "Push");
+        PushChange change = new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, null,
+                workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NEXT));
+
+        assertThatThrownBy(() -> push(user, change))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("Superset link broken");
     }
 }

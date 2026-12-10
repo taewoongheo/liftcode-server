@@ -3,6 +3,7 @@ package com.liftcode.liftcode_server.sync.service;
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.user.domain.User;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -61,20 +62,7 @@ class SyncPushProgramItemCreateValidationTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("같은 Program 에 이미 있는 sortKey 면 요청을 거부한다")
-    void rejectSortKeyUsedInProgram() {
-        User user = newUser();
-        UUID programId = givenProgram(user, "ProgramA");
-        push(user, programItemCreate(UUID.randomUUID(), programId, "V0"));
-        flushAndClear();
-
-        assertThatThrownBy(() -> push(user, programItemCreate(UUID.randomUUID(), programId, "V0")))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Sort key already used");
-    }
-
-    @Test
-    @DisplayName("한 operation 에서 같은 Program 의 두 아이템이 sortKey 를 겹쳐 쓰면 요청을 거부한다")
+    @DisplayName("한 operation 에서 같은 Program 의 두 아이템이 sortKey 를 겹쳐 쓰면 DB 유니크 제약이 push 를 거부한다")
     void rejectSortKeyRepeatedInOperation() {
         User user = newUser();
         UUID programId = UUID.randomUUID();
@@ -83,8 +71,7 @@ class SyncPushProgramItemCreateValidationTest extends SyncPushTestSupport {
                 programCreate(programId, programValues("ProgramA")),
                 programItemCreate(UUID.randomUUID(), programId, "V0"),
                 programItemCreate(UUID.randomUUID(), programId, "V0")))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Sort key already used");
+                .isInstanceOf(ConstraintViolationException.class);
     }
 
     @ParameterizedTest

@@ -105,19 +105,4 @@ class SyncPushWorkoutExerciseUpdateValidationTest extends SyncPushTestSupport {
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("supersetWith");
     }
-
-    @Test
-    @DisplayName("같은 Workout 의 다른 운동이 쓰는 sortKey 로 옮기면 요청을 거부한다")
-    void rejectUsedSortKey() {
-        User user = newUser();
-        UUID workoutId = givenWorkout(user, "Push");
-        UUID moved = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-        givenWorkoutExercise(user, workoutId, "barbell-squat", "k0");
-
-        assertThatThrownBy(() -> push(user, workoutExerciseUpdate(moved, 0, Map.of("sortKey", "k0"))))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Sort key already used");
-
-        assertThat(findWorkoutExercise(moved).getSortKey()).isEqualTo("V0");
-    }
 }

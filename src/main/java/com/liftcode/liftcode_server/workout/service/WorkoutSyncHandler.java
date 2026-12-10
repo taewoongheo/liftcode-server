@@ -25,8 +25,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -41,9 +43,9 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.W
  * Handles {@code WORKOUT} for sync.
  * <p>
  * A workout belongs to one program item, which may be created in the same operation, so the handler checks
- * the item when it applies the workout, not in {@link #findConflicts}. {@link SyncService} applies program
- * items before workouts, so the item is saved by then. A missing item, another user's item, or an item that
- * already has a workout fails the whole push with 400, which rolls back every change.
+ * the item when it applies the workout. {@link SyncService} applies program items before workouts, so the item
+ * is saved by then. A missing item or another user's item fails the push with 400. An item that already has
+ * another device's workout is a conflict, found in {@link #findConflicts} before anything is applied.
  * <p>
  * Deleting a program deletes its items' workouts in the database without a {@code DELETE} for each workout.
  * A client deletes a workout on its own only when it removes the workout from one item, which keeps the item.
@@ -146,7 +148,31 @@ class WorkoutSyncHandler implements SyncHandler {
                 conflicts.add(new ResourceVersion(WORKOUT, existing.getId(), existing.getVersion()));
             }
         }
-        return conflicts;
+        if (!conflicts.isEmpty()) {
+            return conflicts;
+        }
+        return findItemsWithWorkout(user, changes);
+    }
+
+    /**
+     * Two devices can turn the same rest day into a workout day while offline, so a create for an item that has a
+     * stored workout is a conflict on that workout. A workout that the operation deletes does not count.
+     */
+    private List<ResourceVersion> findItemsWithWorkout(User user, List<ParsedChange> changes) {
+        Set<UUID> changedIds = changes.stream().map(change -> change.pushChange().resourceId()).collect(Collectors.toSet());
+        Set<UUID> itemIds = new LinkedHashSet<>();
+        for (ParsedChange change : changes) {
+            if (change instanceof Creation creation) {
+                itemIds.add(creation.parsedValues().programItemId());
+            }
+        }
+        if (itemIds.isEmpty()) {
+            return List.of();
+        }
+        return workoutRepository.findAllForItems(user, itemIds).stream()
+                .filter(workout -> !changedIds.contains(workout.getId()))
+                .map(workout -> new ResourceVersion(WORKOUT, workout.getId(), workout.getVersion()))
+                .toList();
     }
 
     @Override
@@ -157,7 +183,6 @@ class WorkoutSyncHandler implements SyncHandler {
                 CreationValues parsedValues = creation.parsedValues();
 
                 ProgramItem item = findOwnedProgramItem(user, parsedValues.programItemId());
-                requireItemWithoutWorkout(item);
 
                 Workout workout = workoutRepository.save(
                         new Workout(pushChange.resourceId(), user, item, parsedValues.name()));
@@ -212,17 +237,6 @@ class WorkoutSyncHandler implements SyncHandler {
             throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM_ITEM + " " + itemId);
         }
         return item;
-    }
-
-    /**
-     * Rejects a second workout for an item with 400 before the unique constraint on
-     * {@code workouts.program_item_id} would fail the push with 500. The query flushes workouts saved
-     * earlier in the same operation, so it also catches two creates for one item.
-     */
-    private void requireItemWithoutWorkout(ProgramItem item) {
-        if (workoutRepository.existsByProgramItem(item)) {
-            throw new InvalidRequestException("Program item already has a workout: " + item.getId());
-        }
     }
 
     @Override

@@ -8,10 +8,13 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
+import com.liftcode.liftcode_server.sync.service.RuleConflicts;
 import com.liftcode.liftcode_server.sync.service.SyncHandler;
 import com.liftcode.liftcode_server.sync.service.SyncService;
 import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.ExerciseLineup;
+import com.liftcode.liftcode_server.workout.domain.ExerciseLineup.Slot;
 import com.liftcode.liftcode_server.workout.domain.Workout;
 import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
 import com.liftcode.liftcode_server.workout.dto.WorkoutExerciseState;
@@ -26,8 +29,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -40,12 +45,12 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.W
  * Handles {@code WORKOUT_EXERCISE} for sync, as {@code ProgramItemSyncHandler} handles program items.
  * <p>
  * An exercise's workout may be created in the same operation, so the handler checks the workout when it applies
- * the exercise. {@link SyncService} applies workouts before their exercises. The handler does not check that a
- * workout has each exercise once: two devices that add the same exercise offline both keep theirs
- * (study/10-deterministic-id-reuse.md).
+ * the exercise. {@link SyncService} applies workouts before their exercises.
  * <p>
- * Linking two exercises as a superset changes both, so the handler does not check superset rules: two links that
- * share an exercise conflict on its version (see {@link com.liftcode.liftcode_server.workout.domain.SupersetPartner}).
+ * Each workout must keep the rules of {@link ExerciseLineup} and distinct sort keys. Two devices can each follow
+ * these rules and break them together, by changing different exercises, so {@link #findConflicts} checks the state
+ * that the operation would leave, before anything is applied, and a broken rule is a conflict on the other device's
+ * exercises.
  * <p>
  * Deleting a workout deletes its exercises in the database without a {@code DELETE} for each exercise, and
  * deleting an exercise deletes its sets. {@link SyncService} calls the handler inside its transaction.
@@ -151,7 +156,129 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                 conflicts.add(new ResourceVersion(WORKOUT_EXERCISE, existing.getId(), existing.getVersion()));
             }
         }
+        if (!conflicts.isEmpty()) {
+            return conflicts;
+        }
+        return findBrokenRules(user, changes, existingExercises);
+    }
+
+    /**
+     * Checks the rules each workout keeps, over the stored exercises of the workouts the changes touch. Two devices
+     * can break a rule together by changing different exercises, so a broken rule is a conflict on the other
+     * device's exercises. A workout created in the same operation has no stored exercises.
+     */
+    private List<ResourceVersion> findBrokenRules(User user, List<ParsedChange> changes,
+                                                  Map<UUID, WorkoutExercise> existingExercises) {
+        Set<UUID> workoutIds = changes.stream()
+                .map(change -> workoutIdOf(change, existingExercises))
+                .collect(Collectors.toSet());
+        List<WorkoutExercise> storedExercises = workoutExerciseRepository.findAllInWorkouts(user, workoutIds);
+
+        List<ResourceVersion> takenSortKeys = findTakenSortKeys(changes, storedExercises, existingExercises);
+        if (!takenSortKeys.isEmpty()) {
+            return takenSortKeys;
+        }
+
+        RuleConflicts conflicts = new RuleConflicts(WORKOUT_EXERCISE, changes,
+                storedExercises.stream().collect(Collectors.toMap(WorkoutExercise::getId, WorkoutExercise::getVersion)));
+        lineupsAfter(changes, storedExercises, existingExercises).forEach((workoutId, lineup) -> {
+            checkEachExerciseOnce(conflicts, workoutId, lineup);
+            checkSupersetsLinked(conflicts, workoutId, lineup);
+        });
+        return conflicts.toList();
+    }
+
+    /**
+     * Returns the stored exercises in the same workout whose {@code sortKey} a change in the operation also uses.
+     * <p>
+     * Two devices that add an exercise at the same position while offline can pick the same {@code sortKey}. The
+     * exercise that reached the server first keeps it, and the later change is a conflict on that exercise.
+     * <p>
+     * Exercises that the operation itself changes are not compared. A client picks a new {@code sortKey} between
+     * the keys it already knows, so it never picks the key of an exercise it changes.
+     */
+    private static List<ResourceVersion> findTakenSortKeys(List<ParsedChange> changes,
+                                                           List<WorkoutExercise> storedExercises,
+                                                           Map<UUID, WorkoutExercise> existingExercises) {
+        Set<UUID> changedIds = changes.stream().map(change -> change.pushChange().resourceId()).collect(Collectors.toSet());
+        List<WorkoutExercise> otherExercises = storedExercises.stream()
+                .filter(exercise -> !changedIds.contains(exercise.getId()))
+                .toList();
+
+        List<ResourceVersion> conflicts = new ArrayList<>();
+        for (ParsedChange change : changes) {
+            String sortKey = switch (change) {
+                case Creation creation -> creation.parsedValues().sortKey();
+                case Update update -> update.parsedValues().sortKey();
+                default -> null;
+            };
+            if (sortKey == null) {
+                continue;
+            }
+            UUID workoutId = workoutIdOf(change, existingExercises);
+            otherExercises.stream()
+                    .filter(exercise -> exercise.getWorkout().getId().equals(workoutId)
+                            && exercise.getSortKey().equals(sortKey))
+                    .forEach(exercise -> conflicts.add(
+                            new ResourceVersion(WORKOUT_EXERCISE, exercise.getId(), exercise.getVersion())));
+        }
         return conflicts;
+    }
+
+    /** The client adds an exercise to a workout once, but two devices that add it offline would each add it. */
+    private static void checkEachExerciseOnce(RuleConflicts conflicts, UUID workoutId, ExerciseLineup lineup) {
+        lineup.repeatedExercises().forEach((exerciseKey, exerciseIds) -> conflicts.add(
+                "Exercise added to workout " + workoutId + " more than once: " + exerciseKey, exerciseIds));
+    }
+
+    /** Moving an exercise between a pair, or linking an exercise that another device linked, breaks a superset. */
+    private static void checkSupersetsLinked(RuleConflicts conflicts, UUID workoutId, ExerciseLineup lineup) {
+        List<UUID> broken = lineup.brokenSupersetLinks();
+        if (!broken.isEmpty()) {
+            conflicts.add("Superset link broken in workout " + workoutId, broken);
+        }
+    }
+
+    /** Returns each workout the changes touch, with its exercises as the operation would leave them. */
+    private static Map<UUID, ExerciseLineup> lineupsAfter(List<ParsedChange> changes,
+                                                         List<WorkoutExercise> storedExercises,
+                                                         Map<UUID, WorkoutExercise> existingExercises) {
+        Map<UUID, Map<UUID, Slot>> slotsByWorkout = new LinkedHashMap<>();
+        for (WorkoutExercise exercise : storedExercises) {
+            slotsByWorkout.computeIfAbsent(exercise.getWorkout().getId(), id -> new LinkedHashMap<>())
+                    .put(exercise.getId(), Slot.of(exercise));
+        }
+
+        for (ParsedChange change : changes) {
+            UUID exerciseId = change.pushChange().resourceId();
+            Map<UUID, Slot> slots = slotsByWorkout.computeIfAbsent(
+                    workoutIdOf(change, existingExercises), id -> new LinkedHashMap<>());
+            switch (change) {
+                case Creation creation -> {
+                    CreationValues values = creation.parsedValues();
+                    slots.put(exerciseId, new Slot(exerciseId, values.exerciseKey(), values.sortKey(), values.supersetWith()));
+                }
+                case Update update -> {
+                    UpdateValues values = update.parsedValues();
+                    slots.put(exerciseId, slots.get(exerciseId)
+                            .with(values.exerciseKey(), values.sortKey(), values.supersetWith()));
+                }
+                case Deletion deletion -> slots.remove(exerciseId);
+                default -> throw new IllegalArgumentException(
+                        "Not a workout exercise change: " + change.pushChange().resourceType());
+            }
+        }
+
+        Map<UUID, ExerciseLineup> lineups = new LinkedHashMap<>();
+        slotsByWorkout.forEach((workoutId, slots) -> lineups.put(workoutId, new ExerciseLineup(slots.values())));
+        return lineups;
+    }
+
+    /** A created exercise names its workout. An updated or deleted one is stored, so its workout is known. */
+    private static UUID workoutIdOf(ParsedChange change, Map<UUID, WorkoutExercise> existingExercises) {
+        return change instanceof Creation creation
+                ? creation.parsedValues().workoutId()
+                : existingExercises.get(change.pushChange().resourceId()).getWorkout().getId();
     }
 
     @Override
@@ -162,7 +289,6 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                 CreationValues parsedValues = creation.parsedValues();
 
                 Workout workout = findOwnedWorkout(user, parsedValues.workoutId());
-                requireUnusedSortKey(workout, parsedValues.sortKey());
 
                 WorkoutExercise exercise = workoutExerciseRepository.save(new WorkoutExercise(
                         pushChange.resourceId(),
@@ -186,9 +312,7 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                         .orElseThrow(() -> new InvalidRequestException(
                                 "Workout exercise not found: " + pushChange.resourceId()));
 
-                // The exercise's own key must not count as used, so an unchanged key skips the check.
-                if (parsedValues.sortKey() != null && !parsedValues.sortKey().equals(exercise.getSortKey())) {
-                    requireUnusedSortKey(exercise.getWorkout(), parsedValues.sortKey());
+                if (parsedValues.sortKey() != null) {
                     exercise.changeSortKey(parsedValues.sortKey());
                 }
                 if (parsedValues.exerciseKey() != null) {
@@ -231,14 +355,6 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
             throw new InvalidRequestException("Resource belongs to another user: " + WORKOUT + " " + workoutId);
         }
         return workout;
-    }
-
-    /** The query flushes exercises saved or moved earlier in the push first, so they count as used. */
-    private void requireUnusedSortKey(Workout workout, String sortKey) {
-        if (workoutExerciseRepository.existsByWorkoutAndSortKey(workout, sortKey)) {
-            throw new InvalidRequestException(
-                    "Sort key already used in workout " + workout.getId() + ": " + sortKey);
-        }
     }
 
     @Override

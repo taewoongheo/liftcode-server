@@ -55,11 +55,12 @@ Both keys are required and cannot be null. The workout's exercises and sets are 
 1. If the operation ID was already applied, return the stored result.
 2. Reject the request with 400 if `baseVersion` is not null, a key is missing, null, or unknown, or `name` is too short or too long.
 3. If a workout with the same ID exists and belongs to the user, respond with `CONFLICT` and its current version, as program creates do. If it belongs to another user, reject the request with 400.
-4. Apply the operation's changes with each parent before its children, whatever order the client sent them in. `SyncResourceType` declares `WORKOUT` after `PROGRAM_ITEM`, so a program is applied first, then its items, then their workouts.
-5. When applying the workout, reject the request with 400 if the item does not exist, including one that another device deleted, or belongs to another user, or if the item already has a workout. A workout created earlier in the same operation counts.
-6. Save the workout at version 0 and record the change in `sync_change_log` with the values as the server stored them. The log lists the changes in the order the server applied them. The item and the program keep their versions.
+4. If the item already has a workout, respond with `CONFLICT` and that workout's version: two devices turned the same rest day into a workout day. A workout that the operation deletes does not count. Two workouts for one item in the operation are a client bug, and the database's unique key fails the push with 500.
+5. Apply the operation's changes with each parent before its children, whatever order the client sent them in. `SyncResourceType` declares `WORKOUT` after `PROGRAM_ITEM`, so a program is applied first, then its items, then their workouts.
+6. When applying the workout, reject the request with 400 if the item does not exist, including one that another device deleted, or belongs to another user.
+7. Save the workout at version 0 and record the change in `sync_change_log` with the values as the server stored them. The log lists the changes in the order the server applied them. The item and the program keep their versions.
 
-A rejection in step 5 happens after earlier changes in the push were written. It throws, so the whole push is rolled back, as for every 400.
+A conflict in step 3 or 4 applies nothing of the operation, and a missing item fails the whole push with 400, as for program items (`sync-push-program-item-create.md`).
 
 ## Storage
 

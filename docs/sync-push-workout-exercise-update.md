@@ -55,25 +55,27 @@ The server rejects the request with 400 when:
 
 A superset is a pair of adjacent exercises, and an exercise is in at most one pair (`canConnectSuperset` in the client). Both exercises of a pair store their side: the front one has `supersetWith` `NEXT` and the back one `PREVIOUS`. Linking a pair sends both updates in one operation, and unlinking sends `NONE` for both.
 
-The server does not check these rules, because two devices can break them together while each follows them. It relies on versions instead: two links that share an exercise both change that exercise, so the later one gets `CONFLICT`.
+Before it applies an operation, the server checks every workout the operation touches, as the operation would leave it: each `NEXT` is followed by a `PREVIOUS`, and each `PREVIOUS` is preceded by a `NEXT`. Two devices can break this together while each follows it, by changing different exercises, so a version check alone does not catch it (`study/11-write-skew.md`). A broken link gets `CONFLICT` on the other device's exercises involved.
 
 ```
-server: e1, e2, e3, all NONE at version 0
+server: e2 NEXT "V0", e3 PREVIOUS "k0" (linked by the phone, both at version 1), e5 NONE "s0"
 
-phone:  e1 NEXT, e2 PREVIOUS (base 0)  →  APPLIED, e1 and e2 at version 1
-tablet: e2 NEXT, e3 PREVIOUS (base 0)  →  CONFLICT on e2 (version 1); e3 is not changed either
+tablet, which has not pulled the link: move e5 between them (e5 sortKey "d0", base 0)
+  → e5's version matches, but after the move e2 NEXT would be followed by e5
+  → CONFLICT on e2 and e3 (version 1); nothing is applied
 ```
 
-After the conflict, the client merges its pending changes with the pulled state, and the more recent value of a field wins. That alone would send the tablet's link again and leave e1 `NEXT`, e2 `NEXT`, e3 `PREVIOUS`. So the client checks the workout's supersets after merging and drops its own superset changes that break them (see `SCHEMA_CHANGES.md`). The link that reached the server first stays.
+Two links that share an exercise conflict on that exercise's version before the check. A device that knows the link and moves e5 between the pair sends `NONE` for both in the same operation, which passes the check. After a `CONFLICT`, the client checks the rules on the merged state and drops its own change that breaks them (see "Conflicts" in `SCHEMA_CHANGES.md`), so the link that reached the server first stays.
 
 ## Server processing
 
 1. If the operation ID was already applied, return the stored result.
 2. Reject the request with 400 if `baseVersion` is missing, the values are invalid, the operation changes the same exercise more than once, the exercise does not exist, or it belongs to another user.
 3. If `baseVersion` differs from the exercise's current version, apply nothing and respond with `CONFLICT` and the current version.
-4. Otherwise, if `sortKey` differs from the exercise's key, reject the request with 400 when another exercise in the workout uses the new key. Changes applied earlier in the same operation count, as for program items.
-5. Change the sent fields. The exercise's version increases by 1 only when a value changes. An update to the current values is still `APPLIED` and recorded, with the version unchanged. The workout and the other exercises keep their versions.
-6. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the sent fields as the server stored them.
+4. Otherwise, if a stored exercise in the workout that the operation does not change has the new `sortKey`, respond with `CONFLICT` and that exercise's version, as for program items.
+5. Check each workout the operation touches, as for creates (`sync-push-workout-exercise-create.md`, step 5). A swap to an exercise the workout already has gets `CONFLICT` on that exercise.
+6. Change the sent fields. The exercise's version increases by 1 only when a value changes. An update to the current values is still `APPLIED` and recorded, with the version unchanged. The workout and the other exercises keep their versions.
+7. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the sent fields as the server stored them.
 
 ## Response
 
@@ -99,6 +101,3 @@ Pull returns the exercise's state with the new values, in the shape described in
 - The client sends a reorder, a swap, or a superset change as a workout update with the whole `exerciseList`, and renumbers every exercise's integer `position`. The server takes one `WORKOUT_EXERCISE` update for each changed exercise.
 - The client stores `supersetWithNext` on the front exercise only, so a link changes one row. It must send `supersetWith` for both exercises.
 
-## Known gaps
-
-- The server does not check that a swap keeps each exercise once in the workout, as for creates.

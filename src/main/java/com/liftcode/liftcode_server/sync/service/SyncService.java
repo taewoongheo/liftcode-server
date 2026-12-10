@@ -16,7 +16,7 @@ import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
 import com.liftcode.liftcode_server.sync.repository.SyncDeviceStateRepository;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
+import jakarta.persistence.EntityManager;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,15 +48,18 @@ public class SyncService {
     private final SyncChangeLogRepository syncChangeLogRepository;
     private final SyncDeviceStateRepository syncDeviceStateRepository;
     private final UserRepository userRepository;
+    private final EntityManager entityManager;
     private final Map<SyncResourceType, SyncHandler> handlers;
 
     SyncService(SyncChangeLogRepository syncChangeLogRepository,
                        SyncDeviceStateRepository syncDeviceStateRepository,
                        UserRepository userRepository,
+                       EntityManager entityManager,
                        List<SyncHandler> handlers) {
         this.syncChangeLogRepository = syncChangeLogRepository;
         this.syncDeviceStateRepository = syncDeviceStateRepository;
         this.userRepository = userRepository;
+        this.entityManager = entityManager;
         this.handlers = handlers.stream()
                 .collect(Collectors.toMap(SyncHandler::resourceType, Function.identity()));
     }
@@ -253,6 +256,9 @@ public class SyncService {
         List<SyncChange> syncChanges = new ArrayList<>();
         for (ParsedChange change : inApplyOrder(changes)) {
             syncChanges.add(handlers.get(change.pushChange().resourceType()).apply(user, change));
+            // 변경마다 DB 에 쓴다. 한 번에 flush 하면 Hibernate 가 insert 를 delete 보다 먼저 실행해서, 앞에서 지운
+            // 행의 정렬 키를 쓰는 생성이 유니크 제약에 걸린다.
+            entityManager.flush();
         }
 
         SyncChangeLog changeLog = syncChangeLogRepository.save(new SyncChangeLog(

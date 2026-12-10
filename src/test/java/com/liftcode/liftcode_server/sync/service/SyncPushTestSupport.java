@@ -23,6 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -135,6 +136,15 @@ abstract class SyncPushTestSupport {
     protected static PushRequest pushRequest(PushChange... changes) {
         return new PushRequest(UUID.randomUUID(), List.of(
                 new PushOperation(UUID.randomUUID(), Instant.now(), List.of(changes))));
+    }
+
+    /** Pushes one operation for each list of changes, in order, in one request. */
+    @SafeVarargs
+    protected final PushResponse pushOperations(User user, List<PushChange>... operations) {
+        List<PushOperation> pushOperations = Arrays.stream(operations)
+                .map(changes -> new PushOperation(UUID.randomUUID(), Instant.now(), changes))
+                .toList();
+        return syncService.push(user.getId(), new PushRequest(UUID.randomUUID(), pushOperations));
     }
 
     protected static PushChange programCreate(Map<String, Object> values) {

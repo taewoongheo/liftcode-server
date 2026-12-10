@@ -28,6 +28,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -44,6 +45,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.P
  * An item's program may be created in the same operation, so the handler checks the program when it applies
  * the item, not in {@link #findConflicts}. {@link SyncService} applies programs before their items, so the
  * program is saved by then. A missing program fails the whole push with 400, which rolls back every change.
+ * A sort key that another item holds is a conflict, found in {@link #findConflicts} before anything is applied.
  * <p>
  * Deleting a program deletes its items in the database without a {@code DELETE} for each item
  * (see {@code SyncService#readResources}). A client deletes an item on its own only when it removes one item.
@@ -155,7 +157,52 @@ class ProgramItemSyncHandler implements SyncHandler {
             }
         }
 
+        if (!conflicts.isEmpty()) {
+            return conflicts;
+        }
+        return findTakenSortKeys(user, changes, existingItems);
+    }
+
+    /**
+     * Returns the stored items in the same program whose {@code sortKey} a change in the operation also uses.
+     * <p>
+     * Two devices that add an item at the same position while offline can pick the same {@code sortKey}. The item
+     * that reached the server first keeps it, and the later change is a conflict on that item.
+     * <p>
+     * Items that the operation itself changes are not compared. A client picks a new {@code sortKey} between the
+     * keys it already knows, so it never picks the key of an item it changes.
+     */
+    private List<ResourceVersion> findTakenSortKeys(User user, List<ParsedChange> changes,
+                                                    Map<UUID, ProgramItem> existingItems) {
+        Set<UUID> changedIds = changes.stream().map(change -> change.pushChange().resourceId()).collect(Collectors.toSet());
+        Set<UUID> programIds = changes.stream().map(change -> programIdOf(change, existingItems)).collect(Collectors.toSet());
+        List<ProgramItem> otherItems = programItemRepository.findAllInPrograms(user, programIds).stream()
+                .filter(item -> !changedIds.contains(item.getId()))
+                .toList();
+
+        List<ResourceVersion> conflicts = new ArrayList<>();
+        for (ParsedChange change : changes) {
+            String sortKey = switch (change) {
+                case Creation creation -> creation.parsedValues().sortKey();
+                case Update update -> update.parsedValues().sortKey();
+                default -> null;
+            };
+            if (sortKey == null) {
+                continue;
+            }
+            UUID programId = programIdOf(change, existingItems);
+            otherItems.stream()
+                    .filter(item -> item.getProgram().getId().equals(programId) && item.getSortKey().equals(sortKey))
+                    .forEach(item -> conflicts.add(new ResourceVersion(PROGRAM_ITEM, item.getId(), item.getVersion())));
+        }
         return conflicts;
+    }
+
+    /** A created item names its program. An updated or deleted one is stored, so its program is known. */
+    private static UUID programIdOf(ParsedChange change, Map<UUID, ProgramItem> existingItems) {
+        return change instanceof Creation creation
+                ? creation.parsedValues().programId()
+                : existingItems.get(change.pushChange().resourceId()).getProgram().getId();
     }
 
     @Override
@@ -166,7 +213,6 @@ class ProgramItemSyncHandler implements SyncHandler {
                 CreationValues parsedValues = creation.parsedValues();
 
                 Program program = findOwnedProgram(user, parsedValues.programId());
-                requireUnusedSortKey(program, parsedValues.sortKey());
 
                 ProgramItem item = programItemRepository.save(
                         new ProgramItem(pushChange.resourceId(), program, parsedValues.sortKey()));
@@ -186,9 +232,7 @@ class ProgramItemSyncHandler implements SyncHandler {
                         .orElseThrow(() -> new InvalidRequestException(
                                 "Program item not found: " + pushChange.resourceId()));
 
-                // The item's own key must not count as used, so an unchanged key skips the check.
-                if (parsedValues.sortKey() != null && !parsedValues.sortKey().equals(item.getSortKey())) {
-                    requireUnusedSortKey(item.getProgram(), parsedValues.sortKey());
+                if (parsedValues.sortKey() != null) {
                     item.changeSortKey(parsedValues.sortKey());
                 }
                 programItemRepository.flush();
@@ -224,14 +268,6 @@ class ProgramItemSyncHandler implements SyncHandler {
             throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
         }
         return program;
-    }
-
-    private void requireUnusedSortKey(Program program, String sortKey) {
-        // FlushMode.AUTO, 같은 프로그램에서 키 겹치는지 검사
-        if (programItemRepository.existsByProgramAndSortKey(program, sortKey)) {
-            throw new InvalidRequestException(
-                    "Sort key already used in program " + program.getId() + ": " + sortKey);
-        }
     }
 
     @Override

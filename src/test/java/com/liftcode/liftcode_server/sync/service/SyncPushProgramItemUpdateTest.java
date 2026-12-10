@@ -135,4 +135,22 @@ class SyncPushProgramItemUpdateTest extends SyncPushTestSupport {
         assertThat(loggedChanges(response)).containsExactly(
                 new SyncChange(PROGRAM_ITEM, itemId, UPDATE, 1, Map.of("sortKey", "123")));
     }
+
+    @Test
+    @DisplayName("다른 아이템이 쓰는 sortKey 로 옮기면 CONFLICT 로 응답하고 그 아이템을 담으며 행은 바뀌지 않는다")
+    void conflictWhenSortKeyTaken() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        UUID first = givenProgramItem(user, programId, "V0");
+        UUID holder = givenProgramItem(user, programId, "k0");
+
+        PushResult result = push(user, programItemUpdate(first, 0, Map.of("sortKey", "k0"))).results().get(0);
+        flushAndClear();
+
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(PROGRAM_ITEM, holder, 0));
+        ProgramItem item = findProgramItem(first);
+        assertThat(item.getSortKey()).isEqualTo("V0");
+        assertThat(item.getVersion()).isEqualTo(0);
+    }
 }

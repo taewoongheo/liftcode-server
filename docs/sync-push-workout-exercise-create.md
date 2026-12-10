@@ -43,18 +43,20 @@ Workout exercises use the same endpoint and request shape as program items: `POS
 
 Every key is required and cannot be null. Sets are separate resources, so `sets` is rejected as an unknown key.
 
-The server does not check that a workout has each exercise once. The client allows an exercise once in its editor, but two devices that add the same exercise to a workout offline both keep theirs, and the workout shows it twice until the user removes one (`study/10-deterministic-id-reuse.md`).
+A workout has each exercise once. Two devices can each add the same exercise offline, so the server checks the workout as the operation would leave it, and the later one gets `CONFLICT` on the exercise that is already there (`study/11-write-skew.md`).
 
 ## Server processing
 
 1. If the operation ID was already applied, return the stored result.
 2. Reject the request with 400 if `baseVersion` is not null, a key is missing, null, or unknown, `exerciseKey` is blank, `sortKey` is not canonical, or the change kind is not `CREATE`, `UPDATE`, or `DELETE`.
 3. If an exercise with the same ID exists and belongs to the user, respond with `CONFLICT` and its current version, as program item creates do. If it belongs to another user, reject the request with 400.
-4. Apply the operation's changes with each parent before its children, whatever order the client sent them in. Workouts are applied before their exercises.
-5. When applying the exercise, reject the request with 400 if the workout does not exist, including one that another device deleted, or belongs to another user, or if another exercise in the workout already has the same `sortKey`. An earlier exercise in the same operation counts.
-6. Save the exercise at version 0 and record the change in `sync_change_log` with the values as the server stored them. The workout keeps its version.
+4. If a stored exercise in the workout that the operation does not change already has the `sortKey`, respond with `CONFLICT` and that exercise's version, as for program items.
+5. Check each workout the operation touches, as the operation would leave it: each exercise once, and superset links as described in `sync-push-workout-exercise-update.md` (`ExerciseLineup`). If a rule is broken, respond with `CONFLICT` and the other device's exercises involved. If only exercises the operation changes are involved, the operation contradicts itself, and the request is rejected with 400.
+6. Apply the operation's changes with each parent before its children, whatever order the client sent them in. Workouts are applied before their exercises.
+7. When applying the exercise, reject the request with 400 if the workout does not exist, including one that another device deleted, or belongs to another user.
+8. Save the exercise at version 0 and record the change in `sync_change_log` with the values as the server stored them. The workout keeps its version.
 
-A rejection in step 5 fails the whole push with 400, as for program items.
+A conflict in steps 3 to 5 applies nothing of the operation, and a missing workout fails the whole push with 400, as for program items.
 
 ## Response
 
@@ -96,8 +98,7 @@ Pull returns an exercise that still exists with this state:
 
 - The client sends exercises inside the workout's values as `exerciseList`, with integer `position` and nested sets. The server takes one `WORKOUT_EXERCISE` change per exercise with a string `sortKey`, and sets as their own resources.
 - The client stores `supersetWithNext` on the front exercise of a superset only. The server stores `supersetWith` on both exercises.
-- The client must accept a pulled workout that has the same exercise twice.
 
 ## Known gaps
 
-- A duplicate `sortKey` fails the whole push with 400, so the client's queue stops at that operation. Random keys make this rare.
+- The current client sends a change again after a `CONFLICT` without dropping or re-keying it, so a duplicate exercise or `sortKey` stops its queue with `SyncConflictStalledError` (see "Conflicts" in `SCHEMA_CHANGES.md`).

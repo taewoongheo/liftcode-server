@@ -122,4 +122,20 @@ class SyncPushWorkoutCreateTest extends SyncPushTestSupport {
         assertThat(workout.getProgramItem().getId()).isEqualTo(itemId);
         assertThat(workout.getName()).isEqualTo("Push");
     }
+
+    @Test
+    @DisplayName("다른 기기가 먼저 같은 아이템에 Workout 을 만들었으면 CONFLICT 로 응답하고 그 Workout 을 담는다")
+    void conflictWhenItemHasWorkout() {
+        User user = newUser();
+        UUID itemId = givenProgramItem(user, givenProgram(user, "ProgramA"), "V0");
+        UUID existing = givenWorkout(user, itemId, "Push");
+        UUID workoutId = UUID.randomUUID();
+
+        PushResult result = push(user, workoutCreate(workoutId, itemId, "Pull")).results().get(0);
+        flushAndClear();
+
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT, existing, 0));
+        assertThat(workoutRepository.existsById(workoutId)).isFalse();
+    }
 }

@@ -22,23 +22,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SyncPushProgramItemUpdateValidationTest extends SyncPushTestSupport {
 
     @Test
-    @DisplayName("같은 Program 의 다른 아이템이 쓰는 sortKey 로 옮기면 요청을 거부하고 행은 바뀌지 않는다")
-    void rejectSortKeyUsedByAnotherItem() {
-        User user = newUser();
-        UUID programId = givenProgram(user, "ProgramA");
-        UUID first = givenProgramItem(user, programId, "V0");
-        givenProgramItem(user, programId, "k0");
-
-        assertThatThrownBy(() -> push(user, programItemUpdate(first, 0, Map.of("sortKey", "k0"))))
-                .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Sort key already used");
-
-        ProgramItem item = findProgramItem(first);
-        assertThat(item.getSortKey()).isEqualTo("V0");
-        assertThat(item.getVersion()).isEqualTo(0);
-    }
-
-    @Test
     @DisplayName("없는 아이템을 수정하면 요청을 거부한다")
     void rejectMissingItem() {
         User user = newUser();

@@ -53,7 +53,7 @@ This follows program item deletes (`sync-push-program-item-delete.md`).
 
 The exercise's sort key is free once the exercise is deleted. A create later in the same operation can use it.
 
-When the deleted exercise is in a superset, the client sends `supersetWith` `NONE` for its partner in the same operation. The server does not clear the partner's side itself.
+When the deleted exercise is in a superset, the client sends `supersetWith` `NONE` for its partner in the same operation. The server does not clear the partner's side itself, and an operation that leaves it linked fails the superset check (`sync-push-workout-exercise-update.md`).
 
 Pull returns the deleted exercise from its `DELETE`: the `DELETE`'s version, `deletedAt` from the operation's `occurredAt`, and no `state`.
 

@@ -114,4 +114,20 @@ class SyncPushProgramItemCreateTest extends SyncPushTestSupport {
                 Map.of("programId", programId.toString(), "sortKey", "123")));
         assertThat(findProgramItem(itemId).getSortKey()).isEqualTo("123");
     }
+
+    @Test
+    @DisplayName("다른 기기의 아이템이 이미 쓰는 sortKey 면 CONFLICT 로 응답하고 그 아이템을 담는다")
+    void conflictWhenSortKeyTaken() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        UUID holder = givenProgramItem(user, programId, "V0");
+        UUID itemId = UUID.randomUUID();
+
+        PushResult result = push(user, programItemCreate(itemId, programId, "V0")).results().get(0);
+        flushAndClear();
+
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(PROGRAM_ITEM, holder, 0));
+        assertThat(programItemRepository.existsById(itemId)).isFalse();
+    }
 }

@@ -50,11 +50,14 @@ The client generates the key at a random point between the keys of the item's ne
 1. If the operation ID was already applied, return the stored result.
 2. Reject the request with 400 if `baseVersion` is not null, a key is missing, null, or unknown, `sortKey` is not canonical, or the change kind is not `CREATE`.
 3. If an item with the same ID exists and belongs to the user, respond with `CONFLICT` and its current version, as program creates do. If it belongs to another user, reject the request with 400.
-4. Apply the operation's changes with each parent before its children, whatever order the client sent them in. The order follows the declaration order of `SyncResourceType`, so a program is applied before its items.
-5. When applying the item, reject the request with 400 if the program does not exist, including one that another device deleted, or belongs to another user, or if another item in the program already has the same `sortKey`. An earlier item in the same operation counts.
-6. Save the item at version 0 and record the change in `sync_change_log` with the values as the server stored them. A `sortKey` sent as the number `123` is recorded as the string `"123"`, as it is stored. The log lists the changes in the order the server applied them.
+4. If a stored item in the program already has the `sortKey`, respond with `CONFLICT` and that item's version: another device put an item at the same key while this device was offline. An item that the operation changes does not count, because a client generates a new key between the keys it knows and never reuses one of them.
+5. Apply the operation's changes with each parent before its children, whatever order the client sent them in. The order follows the declaration order of `SyncResourceType`, so a program is applied before its items. The server writes each change before it applies the next, so an item can take the key of an item deleted earlier in the operation.
+6. When applying the item, reject the request with 400 if the program does not exist, including one that another device deleted, or belongs to another user.
+7. Save the item at version 0 and record the change in `sync_change_log` with the values as the server stored them. A `sortKey` sent as the number `123` is recorded as the string `"123"`, as it is stored. The log lists the changes in the order the server applied them.
 
-A rejection in step 5 happens after earlier changes in the push were written. It throws, so the whole push is rolled back, as for every 400. A rejection cannot be returned as `CONFLICT`, because `CONFLICT` keeps the operations applied before it.
+The server finds a conflict in step 3 or 4 before it writes anything of the operation, so it applies nothing of the operation, and the operations before it stay applied, as for every `CONFLICT`. Two items of the operation with the same key are a client bug, and the database's unique key fails the push with 500.
+
+A missing parent fails the whole push with 400. A device pulls a parent's `DELETE` before it pushes and drops its pending changes below that parent, so this happens only when the delete lands between the device's pull and push, and the next sync pulls the `DELETE` (see "Conflicts" in `SCHEMA_CHANGES.md`).
 
 ## Response
 
@@ -95,4 +98,4 @@ Pull returns an item that still exists with this state:
 
 ## Known gaps
 
-- A duplicate `sortKey` fails the whole push with 400, so the client's queue stops at that operation. Random keys make this rare.
+- The current client sends a change again after a `CONFLICT` without generating a new key, so a duplicate `sortKey` stops its queue with `SyncConflictStalledError`. Random keys make this rare.
