@@ -6,6 +6,7 @@ import com.liftcode.liftcode_server.sync.dto.push.PushResult;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.workout.domain.SetType;
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
 import com.liftcode.liftcode_server.workout.domain.WorkoutSet;
 import org.junit.jupiter.api.DisplayName;
@@ -41,19 +42,50 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("supersetWithNext 를 바꾸면 버전 1 로 반영한다")
-    void connectSuperset() {
+    @DisplayName("두 운동을 슈퍼셋으로 연결하면 한 operation 에서 양쪽을 모두 바꾸고 둘 다 버전 1 로 기록한다")
+    void linkSuperset() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID workoutId = givenWorkout(user, "Push");
+        UUID first = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
+        UUID second = givenWorkoutExercise(user, workoutId, "barbell-row", "k0");
 
-        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("supersetWithNext", true)));
+        PushResponse response = push(user,
+                workoutExerciseUpdate(first, 0, Map.of("supersetWith", "NEXT")),
+                workoutExerciseUpdate(second, 0, Map.of("supersetWith", "PREVIOUS")));
         flushAndClear();
 
-        WorkoutExercise exercise = findWorkoutExercise(exerciseId);
-        assertThat(exercise.isSupersetWithNext()).isTrue();
-        assertThat(exercise.getVersion()).isEqualTo(1);
+        assertThat(findWorkoutExercise(first).getSupersetWith()).isEqualTo(SupersetPartner.NEXT);
+        assertThat(findWorkoutExercise(second).getSupersetWith()).isEqualTo(SupersetPartner.PREVIOUS);
         assertThat(loggedChanges(response)).containsExactly(
-                new SyncChange(WORKOUT_EXERCISE, exerciseId, UPDATE, 1, Map.of("supersetWithNext", true)));
+                new SyncChange(WORKOUT_EXERCISE, first, UPDATE, 1, Map.of("supersetWith", "NEXT")),
+                new SyncChange(WORKOUT_EXERCISE, second, UPDATE, 1, Map.of("supersetWith", "PREVIOUS")));
+    }
+
+    @Test
+    @DisplayName("다른 기기가 먼저 연결한 운동을 또 연결하면 그 운동의 버전이 올라 있어 CONFLICT 로 응답하고 아무것도 바꾸지 않는다")
+    void conflictWhenLinksShareExercise() {
+        User user = newUser();
+        UUID workoutId = givenWorkout(user, "Push");
+        UUID first = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
+        UUID second = givenWorkoutExercise(user, workoutId, "barbell-row", "k0");
+        UUID third = givenWorkoutExercise(user, workoutId, "barbell-squat", "s0");
+        push(user,
+                workoutExerciseUpdate(first, 0, Map.of("supersetWith", "NEXT")),
+                workoutExerciseUpdate(second, 0, Map.of("supersetWith", "PREVIOUS")));
+        flushAndClear();
+
+        PushResponse response = push(user,
+                workoutExerciseUpdate(second, 0, Map.of("supersetWith", "NEXT")),
+                workoutExerciseUpdate(third, 0, Map.of("supersetWith", "PREVIOUS")));
+        flushAndClear();
+
+        PushResult result = response.results().get(0);
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, second, 1));
+        assertThat(findWorkoutExercise(second).getSupersetWith()).isEqualTo(SupersetPartner.PREVIOUS);
+        WorkoutExercise untouched = findWorkoutExercise(third);
+        assertThat(untouched.getSupersetWith()).isEqualTo(SupersetPartner.NONE);
+        assertThat(untouched.getVersion()).isEqualTo(0);
     }
 
     @Test
@@ -84,7 +116,7 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
 
         PushResponse response = push(user,
                 workoutExerciseUpdate(exerciseId, 0,
-                        Map.of("sortKey", "V0", "exerciseKey", "bench-press", "supersetWithNext", false)));
+                        Map.of("sortKey", "V0", "exerciseKey", "bench-press", "supersetWith", "NONE")));
         flushAndClear();
 
         PushResult result = response.results().get(0);

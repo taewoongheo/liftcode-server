@@ -7,6 +7,7 @@ import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.workout.domain.SetType;
 import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import com.liftcode.liftcode_server.workout.domain.WorkoutSet;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -70,7 +71,7 @@ class SyncPushWorkoutDeleteTest extends SyncPushTestSupport {
     void deleteExercisesAndSetsWithWorkout() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, givenProgramItem(user, givenProgram(user, "ProgramA"), "V0"), "Push");
-        WorkoutExercise exercise = new WorkoutExercise(UUID.randomUUID(), findWorkout(workoutId), "bench-press", "V0", false);
+        WorkoutExercise exercise = new WorkoutExercise(UUID.randomUUID(), findWorkout(workoutId), "bench-press", "V0", SupersetPartner.NONE);
         WorkoutSet set = new WorkoutSet(UUID.randomUUID(), exercise, SetType.WORKING, "V0");
         em.persist(exercise);
         em.persist(set);

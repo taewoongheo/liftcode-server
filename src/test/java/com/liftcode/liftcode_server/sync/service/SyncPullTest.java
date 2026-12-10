@@ -8,6 +8,7 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResponse;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.workout.dto.WorkoutExerciseState;
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import com.liftcode.liftcode_server.workout.dto.WorkoutState;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -215,7 +216,7 @@ class SyncPullTest extends SyncPullTestSupport {
     }
 
     @Test
-    @DisplayName("Workout 의 운동은 Workout 상태 다음에 workoutId, exerciseKey, sortKey, supersetWithNext 를 담아 돌려준다")
+    @DisplayName("Workout 의 운동은 Workout 상태 다음에 workoutId, exerciseKey, sortKey, supersetWith 를 담아 돌려준다")
     void returnWorkoutExerciseState() {
         User user = newUser();
         UUID programId = UUID.randomUUID();
@@ -233,7 +234,7 @@ class SyncPullTest extends SyncPullTestSupport {
         assertThat(response.resources()).endsWith(
                 PullResource.existing(WORKOUT, workoutId, 0, new WorkoutState(itemId, "Push")),
                 PullResource.existing(WORKOUT_EXERCISE, exerciseId, 0,
-                        new WorkoutExerciseState(workoutId, "bench-press", "V0", false)));
+                        new WorkoutExerciseState(workoutId, "bench-press", "V0", SupersetPartner.NONE)));
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
 import com.liftcode.liftcode_server.workout.domain.Workout;
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
 import com.liftcode.liftcode_server.workout.repository.WorkoutExerciseRepository;
 import com.liftcode.liftcode_server.workout.repository.WorkoutRepository;
@@ -190,7 +191,7 @@ abstract class SyncPushTestSupport {
 
     protected static PushChange workoutExerciseCreate(UUID exerciseId, UUID workoutId, String exerciseKey, String sortKey) {
         return new PushChange(WORKOUT_EXERCISE, exerciseId, CREATE, null,
-                workoutExerciseValues(workoutId, exerciseKey, sortKey, false));
+                workoutExerciseValues(workoutId, exerciseKey, sortKey, SupersetPartner.NONE));
     }
 
     protected static PushChange workoutExerciseUpdate(UUID exerciseId, int baseVersion, Map<String, Object> values) {
@@ -202,12 +203,12 @@ abstract class SyncPushTestSupport {
     }
 
     protected static Map<String, Object> workoutExerciseValues(
-            UUID workoutId, String exerciseKey, String sortKey, boolean supersetWithNext) {
+            UUID workoutId, String exerciseKey, String sortKey, SupersetPartner supersetWith) {
         return Map.of(
                 "workoutId", workoutId.toString(),
                 "exerciseKey", exerciseKey,
                 "sortKey", sortKey,
-                "supersetWithNext", supersetWithNext);
+                "supersetWith", supersetWith.name());
     }
 
     // ---- Reads ----

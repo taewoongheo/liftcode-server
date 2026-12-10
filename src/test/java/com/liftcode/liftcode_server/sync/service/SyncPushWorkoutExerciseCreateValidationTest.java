@@ -3,6 +3,7 @@ package com.liftcode.liftcode_server.sync.service;
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -99,16 +100,29 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("supersetWithNext 가 없으면 요청을 거부한다")
-    void rejectMissingSupersetWithNext() {
+    @DisplayName("supersetWith 가 없으면 요청을 거부한다")
+    void rejectMissingSupersetWith() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "bench-press", "V0", false));
-        values.remove("supersetWithNext");
+        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NONE));
+        values.remove("supersetWith");
 
         assertThatThrownBy(() -> push(user, new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, null, values)))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("supersetWithNext");
+                .hasMessageContaining("supersetWith");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BOTH", "next", ""})
+    @DisplayName("supersetWith 가 NONE, PREVIOUS, NEXT 가 아니면 요청을 거부한다")
+    void rejectUnknownSupersetWith(String supersetWith) {
+        User user = newUser();
+        UUID workoutId = givenWorkout(user, "Push");
+        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NONE));
+        values.put("supersetWith", supersetWith);
+
+        assertThatThrownBy(() -> push(user, new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, null, values)))
+                .isInstanceOf(InvalidRequestException.class);
     }
 
     @Test
@@ -116,7 +130,7 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
     void rejectSets() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "bench-press", "V0", false));
+        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NONE));
         values.put("sets", List.of());
 
         assertThatThrownBy(() -> push(user, new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, null, values)))
@@ -130,7 +144,7 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
         PushChange change = new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, 0,
-                workoutExerciseValues(workoutId, "bench-press", "V0", false));
+                workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NONE));
 
         assertThatThrownBy(() -> push(user, change))
                 .isInstanceOf(InvalidRequestException.class)

@@ -34,12 +34,12 @@ public class WorkoutExercise extends OrderedItem {
             @NonNull Workout workout,
             @NonNull String exerciseKey,
             String sortKey,
-            boolean supersetWithNext) {
+            @NonNull SupersetPartner supersetWith) {
         super(sortKey);
         this.id = id;
         this.workout = workout;
         this.exerciseKey = exerciseKey;
-        this.supersetWithNext = supersetWithNext;
+        this.supersetWith = supersetWith;
     }
 
     /** Swaps the exercise for another one. Its sets stay. */
@@ -47,8 +47,8 @@ public class WorkoutExercise extends OrderedItem {
         this.exerciseKey = exerciseKey;
     }
 
-    public void changeSupersetWithNext(boolean supersetWithNext) {
-        this.supersetWithNext = supersetWithNext;
+    public void changeSupersetWith(@NonNull SupersetPartner supersetWith) {
+        this.supersetWith = supersetWith;
     }
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -64,6 +64,7 @@ public class WorkoutExercise extends OrderedItem {
             check = @CheckConstraint(constraint = "length(trim(exercise_key)) > 0"))
     private String exerciseKey;
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private boolean supersetWithNext;
+    private SupersetPartner supersetWith;
 }

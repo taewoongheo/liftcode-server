@@ -94,16 +94,16 @@ class SyncPushWorkoutExerciseUpdateValidationTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("supersetWithNext 를 null 로 보내면 요청을 거부한다")
-    void rejectNullSupersetWithNext() {
+    @DisplayName("supersetWith 를 null 로 보내면 요청을 거부한다")
+    void rejectNullSupersetWith() {
         User user = newUser();
         UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
         Map<String, Object> values = new HashMap<>();
-        values.put("supersetWithNext", null);
+        values.put("supersetWith", null);
 
         assertThatThrownBy(() -> push(user, workoutExerciseUpdate(exerciseId, 0, values)))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("supersetWithNext");
+                .hasMessageContaining("supersetWith");
     }
 
     @Test

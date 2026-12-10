@@ -23,7 +23,7 @@ Workout exercises use the same endpoint and request shape as program items: `POS
             "workoutId": "5c2e8a41-7d3f-4b96-a1e0-2f4d6b8c9e07",
             "exerciseKey": "bench-press",
             "sortKey": "V0",
-            "supersetWithNext": false
+            "supersetWith": "NONE"
           }
         }
       ]
@@ -39,7 +39,7 @@ Workout exercises use the same endpoint and request shape as program items: `POS
 | `workoutId` | UUID | The exercise's workout. It exists on the server or is created in the same operation. |
 | `exerciseKey` | string | The exercise from the client's exercise catalog, such as `bench-press`. Not blank. |
 | `sortKey` | string | The exercise's position in the workout, as a fractional index. Exercises sort in ascending key order. |
-| `supersetWithNext` | boolean | Whether the exercise forms a superset with the next one. |
+| `supersetWith` | string | `NEXT` or `PREVIOUS` when the exercise forms a superset with that neighbor, otherwise `NONE`. See "Supersets" in `sync-push-workout-exercise-update.md`. |
 
 Every key is required and cannot be null. Sets are separate resources, so `sets` is rejected as an unknown key.
 
@@ -87,7 +87,7 @@ Pull returns an exercise that still exists with this state:
     "workoutId": "5c2e8a41-7d3f-4b96-a1e0-2f4d6b8c9e07",
     "exerciseKey": "bench-press",
     "sortKey": "V0",
-    "supersetWithNext": false
+    "supersetWith": "NONE"
   }
 }
 ```
@@ -95,9 +95,9 @@ Pull returns an exercise that still exists with this state:
 ## Differences from the current client
 
 - The client sends exercises inside the workout's values as `exerciseList`, with integer `position` and nested sets. The server takes one `WORKOUT_EXERCISE` change per exercise with a string `sortKey`, and sets as their own resources.
+- The client stores `supersetWithNext` on the front exercise of a superset only. The server stores `supersetWith` on both exercises.
 - The client must accept a pulled workout that has the same exercise twice.
 
 ## Known gaps
 
 - A duplicate `sortKey` fails the whole push with 400, so the client's queue stops at that operation. Random keys make this rare.
-- The server does not check the client's superset rules (`canConnectSuperset`).

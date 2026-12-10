@@ -44,6 +44,9 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.W
  * workout has each exercise once: two devices that add the same exercise offline both keep theirs
  * (study/10-deterministic-id-reuse.md).
  * <p>
+ * Linking two exercises as a superset changes both, so the handler does not check superset rules: two links that
+ * share an exercise conflict on its version (see {@link com.liftcode.liftcode_server.workout.domain.SupersetPartner}).
+ * <p>
  * Deleting a workout deletes its exercises in the database without a {@code DELETE} for each exercise, and
  * deleting an exercise deletes its sets. {@link SyncService} calls the handler inside its transaction.
  */
@@ -166,7 +169,7 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                         workout,
                         parsedValues.exerciseKey(),
                         parsedValues.sortKey(),
-                        parsedValues.supersetWithNext()));
+                        parsedValues.supersetWith()));
 
                 return new SyncChange(
                         pushChange.resourceType(),
@@ -191,8 +194,8 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                 if (parsedValues.exerciseKey() != null) {
                     exercise.changeExerciseKey(parsedValues.exerciseKey());
                 }
-                if (parsedValues.supersetWithNext() != null) {
-                    exercise.changeSupersetWithNext(parsedValues.supersetWithNext());
+                if (parsedValues.supersetWith() != null) {
+                    exercise.changeSupersetWith(parsedValues.supersetWith());
                 }
                 // The version is incremented at flush, and unchanged values leave it as it was.
                 workoutExerciseRepository.flush();
@@ -251,7 +254,7 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                                 exercise.getWorkout().getId(),
                                 exercise.getExerciseKey(),
                                 exercise.getSortKey(),
-                                exercise.isSupersetWithNext())))
+                                exercise.getSupersetWith())))
                 .toList();
     }
 

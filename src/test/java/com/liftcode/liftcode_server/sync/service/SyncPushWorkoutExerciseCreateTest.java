@@ -6,6 +6,7 @@ import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
 import com.liftcode.liftcode_server.sync.dto.push.PushResult;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -53,14 +54,14 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
         UUID exerciseId = UUID.randomUUID();
-        Map<String, Object> values = workoutExerciseValues(workoutId, "bench-press", "V0", true);
+        Map<String, Object> values = workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NEXT);
 
         PushResponse response = push(user, new PushChange(WORKOUT_EXERCISE, exerciseId, CREATE, null, values));
         flushAndClear();
 
         assertThat(loggedChanges(response))
                 .containsExactly(new SyncChange(WORKOUT_EXERCISE, exerciseId, CREATE, 0, values));
-        assertThat(findWorkoutExercise(exerciseId).isSupersetWithNext()).isTrue();
+        assertThat(findWorkoutExercise(exerciseId).getSupersetWith()).isEqualTo(SupersetPartner.NEXT);
     }
 
     @Test
