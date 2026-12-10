@@ -19,10 +19,10 @@ sealed interface WorkoutExerciseChange extends ParsedChange {
     record Update(PushChange pushChange, UpdateValues parsedValues) implements WorkoutExerciseChange {}
 
     /**
-     * The ID is derived from the workout and the exercise key, so an update has neither {@code workoutId}
-     * nor {@code exerciseKey}.
+     * An exercise cannot move to another workout, so an update has no {@code workoutId}.
+     * A new {@code exerciseKey} swaps the exercise and keeps its sets.
      */
-    record UpdateValues(@Nullable String sortKey, @Nullable Boolean supersetWithNext) {}
+    record UpdateValues(@Nullable String sortKey, @Nullable String exerciseKey, @Nullable Boolean supersetWithNext) {}
 
     record Deletion(PushChange pushChange) implements WorkoutExerciseChange {}
 }

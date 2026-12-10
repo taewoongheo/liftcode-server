@@ -117,9 +117,10 @@ abstract class SyncPushTestSupport {
      * so the next push reads the exercise from the database.
      */
     protected UUID givenWorkoutExercise(User user, UUID workoutId, String exerciseKey, String sortKey) {
-        push(user, workoutExerciseCreate(workoutId, exerciseKey, sortKey));
+        UUID exerciseId = UUID.randomUUID();
+        push(user, workoutExerciseCreate(exerciseId, workoutId, exerciseKey, sortKey));
         flushAndClear();
-        return WorkoutExercise.idOf(workoutId, exerciseKey);
+        return exerciseId;
     }
 
     // ---- Requests ----
@@ -187,9 +188,8 @@ abstract class SyncPushTestSupport {
         return Map.of("programItemId", itemId.toString(), "name", name);
     }
 
-    /** Creates the exercise with the ID derived from the workout and the exercise key, as every client must. */
-    protected static PushChange workoutExerciseCreate(UUID workoutId, String exerciseKey, String sortKey) {
-        return new PushChange(WORKOUT_EXERCISE, WorkoutExercise.idOf(workoutId, exerciseKey), CREATE, null,
+    protected static PushChange workoutExerciseCreate(UUID exerciseId, UUID workoutId, String exerciseKey, String sortKey) {
+        return new PushChange(WORKOUT_EXERCISE, exerciseId, CREATE, null,
                 workoutExerciseValues(workoutId, exerciseKey, sortKey, false));
     }
 

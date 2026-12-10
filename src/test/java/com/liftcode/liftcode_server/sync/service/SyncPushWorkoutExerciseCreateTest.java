@@ -6,7 +6,6 @@ import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
 import com.liftcode.liftcode_server.sync.dto.push.PushResult;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
-import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -32,10 +31,10 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
         UUID programId = UUID.randomUUID();
         UUID itemId = UUID.randomUUID();
         UUID workoutId = UUID.randomUUID();
-        UUID exerciseId = WorkoutExercise.idOf(workoutId, "bench-press");
+        UUID exerciseId = UUID.randomUUID();
 
         PushResponse response = push(user,
-                workoutExerciseCreate(workoutId, "bench-press", "V0"),
+                workoutExerciseCreate(exerciseId, workoutId, "bench-press", "V0"),
                 workoutCreate(workoutId, itemId, "Push"),
                 programItemCreate(itemId, programId, "V0"),
                 programCreate(programId, programValues("ProgramA")));
@@ -53,11 +52,10 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
     void recordCreateInChangeLog() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID exerciseId = WorkoutExercise.idOf(workoutId, "bench-press");
+        UUID exerciseId = UUID.randomUUID();
         Map<String, Object> values = workoutExerciseValues(workoutId, "bench-press", "V0", true);
 
-        PushResponse response = push(user,
-                new PushChange(WORKOUT_EXERCISE, exerciseId, CREATE, null, values));
+        PushResponse response = push(user, new PushChange(WORKOUT_EXERCISE, exerciseId, CREATE, null, values));
         flushAndClear();
 
         assertThat(loggedChanges(response))
@@ -71,41 +69,41 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
 
-        push(user, workoutExerciseCreate(workoutId, "bench-press", "V0"));
+        push(user, workoutExerciseCreate(UUID.randomUUID(), workoutId, "bench-press", "V0"));
         flushAndClear();
 
         assertThat(findWorkout(workoutId).getVersion()).isEqualTo(0);
     }
 
     @Test
-    @DisplayName("다른 기기가 같은 Workout 에 같은 운동을 이미 추가했으면 그 ID 의 CONFLICT 로 응답하고 기존 운동을 유지한다")
-    void conflictWhenSameExerciseExists() {
+    @DisplayName("다른 기기가 같은 Workout 에 같은 운동을 추가했어도 막지 않고 둘 다 반영한다")
+    void keepSameExerciseFromTwoDevices() {
+        User user = newUser();
+        UUID workoutId = givenWorkout(user, "Push");
+        UUID first = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
+        UUID second = UUID.randomUUID();
+
+        PushResponse response = push(user, workoutExerciseCreate(second, workoutId, "bench-press", "k0"));
+        flushAndClear();
+
+        assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
+        assertThat(findWorkoutExercise(first).getExerciseKey()).isEqualTo("bench-press");
+        assertThat(findWorkoutExercise(second).getExerciseKey()).isEqualTo("bench-press");
+    }
+
+    @Test
+    @DisplayName("이미 있는 운동 ID 로 만들면 CONFLICT 로 응답하고 기존 운동을 유지한다")
+    void conflictWhenIdExists() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
         UUID exerciseId = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
 
-        PushResponse response = push(user, workoutExerciseCreate(workoutId, "bench-press", "k0"));
+        PushResponse response = push(user, workoutExerciseCreate(exerciseId, workoutId, "barbell-squat", "k0"));
         flushAndClear();
 
         PushResult result = response.results().get(0);
         assertThat(result.status()).isEqualTo(CONFLICT);
         assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, exerciseId, 0));
-        assertThat(findWorkoutExercise(exerciseId).getSortKey()).isEqualTo("V0");
-    }
-
-    @Test
-    @DisplayName("같은 운동이라도 다른 Workout 에는 각자 다른 ID 로 추가한다")
-    void addSameExerciseToAnotherWorkout() {
-        User user = newUser();
-        UUID first = givenWorkout(user, "Push");
-        UUID second = givenWorkout(user, "Pull");
-
-        push(user, workoutExerciseCreate(first, "bench-press", "V0"));
-        PushResponse response = push(user, workoutExerciseCreate(second, "bench-press", "V0"));
-        flushAndClear();
-
-        assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
-        assertThat(findWorkoutExercise(WorkoutExercise.idOf(first, "bench-press")).getWorkout().getId()).isEqualTo(first);
-        assertThat(findWorkoutExercise(WorkoutExercise.idOf(second, "bench-press")).getWorkout().getId()).isEqualTo(second);
+        assertThat(findWorkoutExercise(exerciseId).getExerciseKey()).isEqualTo("bench-press");
     }
 }

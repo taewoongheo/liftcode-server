@@ -5,6 +5,8 @@ import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.user.domain.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -18,15 +20,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("WorkoutExercise 수정 push 입력 검증")
 class SyncPushWorkoutExerciseUpdateValidationTest extends SyncPushTestSupport {
 
-    @Test
-    @DisplayName("exerciseKey 를 보내면 ID 가 바뀌어야 하므로 요청을 거부하고 운동은 그대로다")
-    void rejectExerciseKey() {
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    @DisplayName("교체할 exerciseKey 가 비어 있거나 공백뿐이면 요청을 거부하고 운동은 그대로다")
+    void rejectBlankExerciseKey(String exerciseKey) {
         User user = newUser();
         UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
 
-        assertThatThrownBy(() -> push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("exerciseKey", "barbell-squat"))))
+        assertThatThrownBy(() -> push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("exerciseKey", exerciseKey))))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Unknown field 'exerciseKey'");
+                .hasMessageContaining("exerciseKey");
 
         assertThat(findWorkoutExercise(exerciseId).getExerciseKey()).isEqualTo("bench-press");
     }

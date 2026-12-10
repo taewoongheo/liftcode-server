@@ -71,6 +71,6 @@
 
 ### 12. 워크아웃을 동기화한다
 
-- [ ] WORKOUT_EXERCISE, WORKOUT_SET 을 각자 자원으로 만든다. WORKOUT 의 생성, 이름 수정, 삭제는 만들었다(`docs/sync-push-workout-create.md`, `sync-push-workout-update.md`, `sync-push-workout-delete.md`).
+- [ ] WORKOUT_SET 을 자원으로 만든다. WORKOUT 의 생성, 이름 수정, 삭제(`docs/sync-push-workout-create.md`, `sync-push-workout-update.md`, `sync-push-workout-delete.md`)와 WORKOUT_EXERCISE 의 생성, 수정, 삭제(`docs/sync-push-workout-exercise-create.md`, `-update.md`, `-delete.md`)는 만들었다.
 
 FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 워크아웃을 모르므로 PROGRAM_ITEM 에는 `workoutId` 가 없고, 휴식일은 워크아웃 행이 없는 아이템이다. 프로그램을 지우면 아이템, 워크아웃, 운동, 세트가 DB cascade 로 함께 지워진다. 워크아웃은 적용할 때 자기 아이템을 확인하므로, `SyncResourceType` 에서 `WORKOUT`, `WORKOUT_EXERCISE`, `WORKOUT_SET` 을 `PROGRAM_ITEM` 뒤로 옮겼다. 단일 워크아웃은 아직 다루지 않는다. 허용할 때 `program_item_id` 의 not null 을 풀거나 단일 워크아웃을 감싸는 프로그램을 둔다.

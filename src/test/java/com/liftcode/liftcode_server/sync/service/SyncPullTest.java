@@ -7,7 +7,6 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResponse;
 import com.liftcode.liftcode_server.user.domain.User;
-import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
 import com.liftcode.liftcode_server.workout.dto.WorkoutExerciseState;
 import com.liftcode.liftcode_server.workout.dto.WorkoutState;
 import org.junit.jupiter.api.DisplayName;
@@ -222,17 +221,18 @@ class SyncPullTest extends SyncPullTestSupport {
         UUID programId = UUID.randomUUID();
         UUID itemId = UUID.randomUUID();
         UUID workoutId = UUID.randomUUID();
+        UUID exerciseId = UUID.randomUUID();
         pushed(user,
                 programCreate(programId, programValues("ProgramA")),
                 programItemCreate(itemId, programId, "V0"),
                 workoutCreate(workoutId, itemId, "Push"),
-                workoutExerciseCreate(workoutId, "bench-press", "V0"));
+                workoutExerciseCreate(exerciseId, workoutId, "bench-press", "V0"));
 
         PullResponse response = pull(user, UUID.randomUUID(), 0L);
 
         assertThat(response.resources()).endsWith(
                 PullResource.existing(WORKOUT, workoutId, 0, new WorkoutState(itemId, "Push")),
-                PullResource.existing(WORKOUT_EXERCISE, WorkoutExercise.idOf(workoutId, "bench-press"), 0,
+                PullResource.existing(WORKOUT_EXERCISE, exerciseId, 0,
                         new WorkoutExerciseState(workoutId, "bench-press", "V0", false)));
     }
 

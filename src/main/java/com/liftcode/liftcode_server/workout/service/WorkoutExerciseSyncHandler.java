@@ -40,9 +40,9 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.W
  * Handles {@code WORKOUT_EXERCISE} for sync, as {@code ProgramItemSyncHandler} handles program items.
  * <p>
  * An exercise's workout may be created in the same operation, so the handler checks the workout when it applies
- * the exercise. {@link SyncService} applies workouts before their exercises. The ID is derived from the workout and
- * the exercise key (see {@link WorkoutExercise#idOf}), so two devices that add the same exercise to a workout send
- * the same ID, and the second create is a conflict on that ID.
+ * the exercise. {@link SyncService} applies workouts before their exercises. The handler does not check that a
+ * workout has each exercise once: two devices that add the same exercise offline both keep theirs
+ * (study/10-deterministic-id-reuse.md).
  * <p>
  * Deleting a workout deletes its exercises in the database without a {@code DELETE} for each exercise, and
  * deleting an exercise deletes its sets. {@link SyncService} calls the handler inside its transaction.
@@ -71,7 +71,6 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                 CreationValues parsedValues = valuesReader.readAll(pushChange.values(), CreationValues.class);
                 requireExerciseKey(parsedValues.exerciseKey());
                 requireCanonicalSortKey(parsedValues.sortKey());
-                requireDerivedId(pushChange, parsedValues);
                 return new Creation(pushChange, parsedValues);
             }
             case UPDATE -> {
@@ -82,6 +81,9 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                 UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
                 if (parsedValues.sortKey() != null) {
                     requireCanonicalSortKey(parsedValues.sortKey());
+                }
+                if (parsedValues.exerciseKey() != null) {
+                    requireExerciseKey(parsedValues.exerciseKey());
                 }
                 return new Update(pushChange, parsedValues);
             }
@@ -113,20 +115,9 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
         }
     }
 
-    /** Rejects an ID that the client did not derive from the workout and the exercise key. */
-    private static void requireDerivedId(PushChange pushChange, CreationValues parsedValues) {
-        UUID derivedId = WorkoutExercise.idOf(parsedValues.workoutId(), parsedValues.exerciseKey());
-        if (!derivedId.equals(pushChange.resourceId())) {
-            throw new InvalidRequestException(
-                    "Resource ID must be derived from workoutId and exerciseKey: " + pushChange.resourceType()
-                            + " " + pushChange.resourceId() + ", expected " + derivedId);
-        }
-    }
-
     /**
-     * Returns a conflict for each created exercise ID that the user already has, which includes the same exercise
-     * added to the same workout on another device, and for each updated or deleted exercise whose base version is
-     * not its current version.
+     * Returns a conflict for each created exercise ID that the user already has, as program item creates do,
+     * and for each updated or deleted exercise whose base version is not its current version.
      */
     @Override
     public List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
@@ -171,7 +162,11 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                 requireUnusedSortKey(workout, parsedValues.sortKey());
 
                 WorkoutExercise exercise = workoutExerciseRepository.save(new WorkoutExercise(
-                        workout, parsedValues.exerciseKey(), parsedValues.sortKey(), parsedValues.supersetWithNext()));
+                        pushChange.resourceId(),
+                        workout,
+                        parsedValues.exerciseKey(),
+                        parsedValues.sortKey(),
+                        parsedValues.supersetWithNext()));
 
                 return new SyncChange(
                         pushChange.resourceType(),
@@ -192,6 +187,9 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                 if (parsedValues.sortKey() != null && !parsedValues.sortKey().equals(exercise.getSortKey())) {
                     requireUnusedSortKey(exercise.getWorkout(), parsedValues.sortKey());
                     exercise.changeSortKey(parsedValues.sortKey());
+                }
+                if (parsedValues.exerciseKey() != null) {
+                    exercise.changeExerciseKey(parsedValues.exerciseKey());
                 }
                 if (parsedValues.supersetWithNext() != null) {
                     exercise.changeSupersetWithNext(parsedValues.supersetWithNext());

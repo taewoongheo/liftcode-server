@@ -5,7 +5,9 @@ import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
 import com.liftcode.liftcode_server.sync.dto.push.PushResult;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.SetType;
 import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
+import com.liftcode.liftcode_server.workout.domain.WorkoutSet;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -55,13 +57,34 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("exerciseKey 를 바꾸면 같은 ID 로 운동을 교체하고 세트는 그대로 둔다")
+    void swapExercise() {
+        User user = newUser();
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        WorkoutSet set = new WorkoutSet(UUID.randomUUID(), findWorkoutExercise(exerciseId), SetType.WORKING, "V0");
+        em.persist(set);
+        flushAndClear();
+
+        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("exerciseKey", "barbell-squat")));
+        flushAndClear();
+
+        WorkoutExercise exercise = findWorkoutExercise(exerciseId);
+        assertThat(exercise.getExerciseKey()).isEqualTo("barbell-squat");
+        assertThat(exercise.getVersion()).isEqualTo(1);
+        assertThat(em.find(WorkoutSet.class, set.getId())).isNotNull();
+        assertThat(loggedChanges(response)).containsExactly(
+                new SyncChange(WORKOUT_EXERCISE, exerciseId, UPDATE, 1, Map.of("exerciseKey", "barbell-squat")));
+    }
+
+    @Test
     @DisplayName("지금과 같은 값을 보내면 반영하되 버전은 그대로다")
     void keepVersionForSameValues() {
         User user = newUser();
         UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
 
         PushResponse response = push(user,
-                workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "V0", "supersetWithNext", false)));
+                workoutExerciseUpdate(exerciseId, 0,
+                        Map.of("sortKey", "V0", "exerciseKey", "bench-press", "supersetWithNext", false)));
         flushAndClear();
 
         PushResult result = response.results().get(0);
