@@ -8,3 +8,11 @@ reviews:
     drafts: false
     base_branches:
       - ".*"
+  # The free plan reviews at most 100 files, counted after these filters. Skip files whose review would not lead
+  # to a change: study notes are snapshots, todo.md is a personal list, the catalog is copied from the app, and this
+  # file only configures the review.
+  path_filters:
+    - "!.coderabbit.yaml"
+    - "!study/**"
+    - "!todo.md"
+    - "!src/main/resources/exercise-catalog.json"
