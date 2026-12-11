@@ -25,7 +25,7 @@ import static jakarta.persistence.FetchType.LAZY;
  * A planned set of a workout exercise. Its ID is random, as an exercise's is.
  * <p>
  * A drop set or a myo set is a group: the first set of the group has no parent, and the sets after it point to it
- * with {@code parentWorkoutSet}. The group's rules span several sets, so {@link ExerciseSetList} checks them. What a
+ * with {@code parentWorkoutSet}. The group's rules span several sets, so {@code ExerciseSetList} checks them. What a
  * set may hold depends on what its exercise measures, which {@link #misfit} checks.
  */
 @Entity

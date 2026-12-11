@@ -1,5 +1,7 @@
-package com.liftcode.liftcode_server.workout.domain;
+package com.liftcode.liftcode_server.workout.validation;
 
+import com.liftcode.liftcode_server.workout.domain.SetType;
+import com.liftcode.liftcode_server.workout.domain.WorkoutSet;
 import jakarta.annotation.Nullable;
 
 import java.util.Collection;

@@ -1,6 +1,6 @@
-package com.liftcode.liftcode_server.workout.domain;
+package com.liftcode.liftcode_server.workout.validation;
 
-import com.liftcode.liftcode_server.workout.domain.ExerciseLineup.Slot;
+import com.liftcode.liftcode_server.workout.validation.ExerciseLineup.Slot;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

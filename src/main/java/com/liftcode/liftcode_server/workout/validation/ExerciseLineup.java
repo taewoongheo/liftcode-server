@@ -1,5 +1,7 @@
-package com.liftcode.liftcode_server.workout.domain;
+package com.liftcode.liftcode_server.workout.validation;
 
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
+import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
 
 import java.util.Collection;
 import java.util.Comparator;

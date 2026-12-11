@@ -17,7 +17,7 @@ import static jakarta.persistence.CascadeType.ALL;
 
 /**
  * An exercise in a workout. Its ID is random, as a program item's is. A workout has each exercise once, and a superset
- * links two adjacent exercises. These rules span several exercises, so {@link ExerciseLineup} checks them.
+ * links two adjacent exercises. These rules span several exercises, so {@code ExerciseLineup} checks them.
  * <p>
  * Swapping the exercise for another one changes its exercise key and keeps its ID and its sets.
  */
