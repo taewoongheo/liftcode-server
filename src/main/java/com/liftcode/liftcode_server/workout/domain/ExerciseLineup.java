@@ -1,6 +1,5 @@
 package com.liftcode.liftcode_server.workout.domain;
 
-import jakarta.annotation.Nullable;
 
 import java.util.Collection;
 import java.util.Comparator;
@@ -29,14 +28,9 @@ public final class ExerciseLineup {
                     exercise.getSupersetWith());
         }
 
-        /** Returns this slot with each given value, keeping the current one where a value is null. */
-        public Slot with(@Nullable String exerciseKey, @Nullable String sortKey,
-                         @Nullable SupersetPartner supersetWith) {
-            return new Slot(
-                    exerciseId,
-                    exerciseKey != null ? exerciseKey : this.exerciseKey,
-                    sortKey != null ? sortKey : this.sortKey,
-                    supersetWith != null ? supersetWith : this.supersetWith);
+        /** Returns this slot with the values an update sends. */
+        public Slot with(String sortKey, SupersetPartner supersetWith) {
+            return new Slot(exerciseId, exerciseKey, sortKey, supersetWith);
         }
     }
 
@@ -49,6 +43,10 @@ public final class ExerciseLineup {
         this.slots = slots.stream()
                 .sorted(Comparator.comparing(Slot::sortKey))
                 .toList();
+    }
+
+    public List<UUID> exerciseIds() {
+        return slots.stream().map(Slot::exerciseId).toList();
     }
 
     /** Returns, for each exercise that the workout has more than once, the IDs of its exercises by exercise key. */

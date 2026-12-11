@@ -13,7 +13,7 @@ import java.util.UUID;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
-import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_SET;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.TRAINING_LOG;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -40,11 +40,11 @@ class SyncPushOperationTest extends SyncPushTestSupport {
     void rejectOperationWithUnsupportedChange() {
         User user = newUser();
         PushChange program = programCreate(programValues("ProgramA"));
-        PushChange set = new PushChange(WORKOUT_SET, UUID.randomUUID(), CREATE, null, Map.of("setType", "WORKING"));
+        PushChange log = new PushChange(TRAINING_LOG, UUID.randomUUID(), CREATE, null, Map.of("name", "Push"));
 
-        assertThatThrownBy(() -> push(user, program, set))
+        assertThatThrownBy(() -> push(user, program, log))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("WORKOUT_SET");
+                .hasMessageContaining("TRAINING_LOG");
 
         assertThat(programRepository.findById(program.resourceId())).isEmpty();
         assertThat(changeLogCount(user)).isZero();
@@ -55,8 +55,8 @@ class SyncPushOperationTest extends SyncPushTestSupport {
     void rejectDuplicateResource() {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
-        PushChange first = programUpdate(programId, 0, Map.of("name", "First"));
-        PushChange second = programUpdate(programId, 0, Map.of("name", "Second"));
+        PushChange first = programUpdate(programId, 0, programValues("First"));
+        PushChange second = programUpdate(programId, 0, programValues("Second"));
 
         assertThatThrownBy(() -> push(user, first, second))
                 .isInstanceOf(InvalidRequestException.class)

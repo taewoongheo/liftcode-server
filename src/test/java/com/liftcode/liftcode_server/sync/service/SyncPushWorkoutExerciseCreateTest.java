@@ -1,5 +1,7 @@
 package com.liftcode.liftcode_server.sync.service;
 
+import java.util.List;
+import java.util.ArrayList;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
@@ -35,7 +37,7 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
         UUID exerciseId = UUID.randomUUID();
 
         PushResponse response = push(user,
-                workoutExerciseCreate(exerciseId, workoutId, "bench-press", "V0"),
+                workoutExerciseCreate(exerciseId, workoutId, "barbell_bench_press", "V0"),
                 workoutCreate(workoutId, itemId, "Push"),
                 programItemCreate(itemId, programId, "V0"),
                 programCreate(programId, programValues("ProgramA")));
@@ -55,8 +57,8 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
         UUID workoutId = givenWorkout(user, "Push");
         UUID front = UUID.randomUUID();
         UUID back = UUID.randomUUID();
-        Map<String, Object> frontValues = workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NEXT);
-        Map<String, Object> backValues = workoutExerciseValues(workoutId, "barbell-row", "k0", SupersetPartner.PREVIOUS);
+        Map<String, Object> frontValues = workoutExerciseValues(workoutId, "barbell_bench_press", "V0", SupersetPartner.NEXT);
+        Map<String, Object> backValues = workoutExerciseValues(workoutId, "bent_over_row_barbell", "k0", SupersetPartner.PREVIOUS);
 
         PushResponse response = push(user,
                 new PushChange(WORKOUT_EXERCISE, front, CREATE, null, frontValues),
@@ -76,7 +78,7 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
 
-        push(user, workoutExerciseCreate(UUID.randomUUID(), workoutId, "bench-press", "V0"));
+        push(user, workoutExerciseCreate(UUID.randomUUID(), workoutId, "barbell_bench_press", "V0"));
         flushAndClear();
 
         assertThat(findWorkout(workoutId).getVersion()).isEqualTo(0);
@@ -87,10 +89,10 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
     void conflictWhenSameExerciseAdded() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID first = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
+        UUID first = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
         UUID second = UUID.randomUUID();
 
-        PushResult result = push(user, workoutExerciseCreate(second, workoutId, "bench-press", "k0")).results().get(0);
+        PushResult result = push(user, workoutExerciseCreate(second, workoutId, "barbell_bench_press", "k0")).results().get(0);
         flushAndClear();
 
         assertThat(result.status()).isEqualTo(CONFLICT);
@@ -103,10 +105,10 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
     void conflictWhenSortKeyTaken() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID holder = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
+        UUID holder = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
         UUID exerciseId = UUID.randomUUID();
 
-        PushResult result = push(user, workoutExerciseCreate(exerciseId, workoutId, "barbell-squat", "V0")).results().get(0);
+        PushResult result = push(user, workoutExerciseCreate(exerciseId, workoutId, "front_squat_barbell", "V0")).results().get(0);
         flushAndClear();
 
         assertThat(result.status()).isEqualTo(CONFLICT);
@@ -119,14 +121,38 @@ class SyncPushWorkoutExerciseCreateTest extends SyncPushTestSupport {
     void conflictWhenIdExists() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID exerciseId = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
 
-        PushResponse response = push(user, workoutExerciseCreate(exerciseId, workoutId, "barbell-squat", "k0"));
+        PushResponse response = push(user, workoutExerciseCreate(exerciseId, workoutId, "front_squat_barbell", "k0"));
         flushAndClear();
 
         PushResult result = response.results().get(0);
         assertThat(result.status()).isEqualTo(CONFLICT);
         assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, exerciseId, 0));
-        assertThat(findWorkoutExercise(exerciseId).getExerciseKey()).isEqualTo("bench-press");
+        assertThat(findWorkoutExercise(exerciseId).getExerciseKey()).isEqualTo("barbell_bench_press");
+    }
+
+    @Test
+    @DisplayName("운동이 이미 20개인 Workout 에 추가하면 CONFLICT 로 응답하고 저장된 운동을 담는다")
+    void conflictWhenExerciseLimitPassed() {
+        User user = newUser();
+        UUID workoutId = givenWorkout(user, "Push");
+        List<String> exerciseKeys = List.of(
+                "arnold_press_dumbbell", "around_the_world", "back_extension_machine", "ball_slams",
+                "barbell_bench_press", "bench_press_cable", "bench_press_dumbbell", "bench_press_smith_machine",
+                "bench_press_close_grip_barbell", "bench_press_wide_grip_barbell", "bent_over_one_arm_row_dumbbell",
+                "bent_over_row_band", "bent_over_row_barbell", "bent_over_row_dumbbell", "deadlift_barbell",
+                "deadlift_dumbbell", "front_squat_barbell", "box_squat_barbell", "hack_squat", "pendlay_row_barbell");
+        List<UUID> exerciseIds = new ArrayList<>();
+        for (int i = 0; i < exerciseKeys.size(); i++) {
+            exerciseIds.add(givenWorkoutExercise(user, workoutId, exerciseKeys.get(i), (char) ('a' + i) + "0"));
+        }
+
+        PushResult result = push(user, workoutExerciseCreate(UUID.randomUUID(), workoutId, "plank", "u0"))
+                .results().get(0);
+
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).extracting(ResourceVersion::resourceId)
+                .containsExactlyInAnyOrderElementsOf(exerciseIds);
     }
 }

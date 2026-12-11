@@ -3,10 +3,9 @@ package com.liftcode.liftcode_server.sync.service;
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -20,25 +19,25 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("WorkoutExercise 수정 push 입력 검증")
 class SyncPushWorkoutExerciseUpdateValidationTest extends SyncPushTestSupport {
 
-    @ParameterizedTest
-    @ValueSource(strings = {"", "   "})
-    @DisplayName("교체할 exerciseKey 가 비어 있거나 공백뿐이면 요청을 거부하고 운동은 그대로다")
-    void rejectBlankExerciseKey(String exerciseKey) {
+    @Test
+    @DisplayName("exerciseKey 를 보내면 운동을 바꿀 수 없어 요청을 거부하고 운동은 그대로다")
+    void rejectExerciseKey() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
 
-        assertThatThrownBy(() -> push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("exerciseKey", exerciseKey))))
+        assertThatThrownBy(() -> push(user,
+                workoutExerciseUpdate(exerciseId, 0, Map.of("exerciseKey", "front_squat_barbell"))))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("exerciseKey");
+                .hasMessageContaining("Unknown field 'exerciseKey'");
 
-        assertThat(findWorkoutExercise(exerciseId).getExerciseKey()).isEqualTo("bench-press");
+        assertThat(findWorkoutExercise(exerciseId).getExerciseKey()).isEqualTo("barbell_bench_press");
     }
 
     @Test
     @DisplayName("workoutId 를 보내면 다른 Workout 으로 옮길 수 없어 요청을 거부한다")
     void rejectWorkoutId() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
         UUID otherWorkout = givenWorkout(user, "Pull");
 
         assertThatThrownBy(() -> push(user,
@@ -52,7 +51,7 @@ class SyncPushWorkoutExerciseUpdateValidationTest extends SyncPushTestSupport {
     void rejectMissingExercise() {
         User user = newUser();
 
-        assertThatThrownBy(() -> push(user, workoutExerciseUpdate(UUID.randomUUID(), 0, Map.of("sortKey", "k0"))))
+        assertThatThrownBy(() -> push(user, workoutExerciseUpdate(UUID.randomUUID(), 0, workoutExerciseUpdateValues("k0", SupersetPartner.NONE))))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Workout exercise not found");
     }
@@ -62,9 +61,9 @@ class SyncPushWorkoutExerciseUpdateValidationTest extends SyncPushTestSupport {
     void rejectExerciseOwnedByAnotherUser() {
         User owner = newUser();
         User other = newUser();
-        UUID exerciseId = givenWorkoutExercise(owner, givenWorkout(owner, "Owner's"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(owner, givenWorkout(owner, "Owner's"), "barbell_bench_press", "V0");
 
-        assertThatThrownBy(() -> push(other, workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "k0"))))
+        assertThatThrownBy(() -> push(other, workoutExerciseUpdate(exerciseId, 0, workoutExerciseUpdateValues("k0", SupersetPartner.NONE))))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Resource belongs to another user");
 
@@ -75,7 +74,7 @@ class SyncPushWorkoutExerciseUpdateValidationTest extends SyncPushTestSupport {
     @DisplayName("baseVersion 이 없으면 요청을 거부한다")
     void rejectMissingBaseVersion() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
         PushChange change = new PushChange(WORKOUT_EXERCISE, exerciseId, UPDATE, null, Map.of("sortKey", "k0"));
 
         assertThatThrownBy(() -> push(user, change))
@@ -87,7 +86,7 @@ class SyncPushWorkoutExerciseUpdateValidationTest extends SyncPushTestSupport {
     @DisplayName("values 가 비어 있으면 요청을 거부한다")
     void rejectEmptyValues() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
 
         assertThatThrownBy(() -> push(user, workoutExerciseUpdate(exerciseId, 0, Map.of())))
                 .isInstanceOf(InvalidRequestException.class);
@@ -97,8 +96,9 @@ class SyncPushWorkoutExerciseUpdateValidationTest extends SyncPushTestSupport {
     @DisplayName("supersetWith 를 null 로 보내면 요청을 거부한다")
     void rejectNullSupersetWith() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
         Map<String, Object> values = new HashMap<>();
+        values.put("sortKey", "V0");
         values.put("supersetWith", null);
 
         assertThatThrownBy(() -> push(user, workoutExerciseUpdate(exerciseId, 0, values)))

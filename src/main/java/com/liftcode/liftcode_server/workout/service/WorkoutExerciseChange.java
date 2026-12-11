@@ -3,7 +3,7 @@ package com.liftcode.liftcode_server.workout.service;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
 import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
-import jakarta.annotation.Nullable;
+import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
 
 import java.util.UUID;
 
@@ -20,11 +20,15 @@ sealed interface WorkoutExerciseChange extends ParsedChange {
     record Update(PushChange pushChange, UpdateValues parsedValues) implements WorkoutExerciseChange {}
 
     /**
-     * An exercise cannot move to another workout, so an update has no {@code workoutId}.
-     * A new {@code exerciseKey} swaps the exercise and keeps its sets.
+     * An update sends every field but {@code workoutId} and {@code exerciseKey}, since an exercise cannot move to
+     * another workout or become another exercise. A client swaps an exercise by deleting it and creating another one.
      */
-    record UpdateValues(
-            @Nullable String sortKey, @Nullable String exerciseKey, @Nullable SupersetPartner supersetWith) {}
+    record UpdateValues(String sortKey, SupersetPartner supersetWith) {
+
+        static UpdateValues of(WorkoutExercise exercise) {
+            return new UpdateValues(exercise.getSortKey(), exercise.getSupersetWith());
+        }
+    }
 
     record Deletion(PushChange pushChange) implements WorkoutExerciseChange {}
 }

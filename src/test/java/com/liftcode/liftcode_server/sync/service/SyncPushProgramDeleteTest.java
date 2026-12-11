@@ -79,8 +79,8 @@ class SyncPushProgramDeleteTest extends SyncPushTestSupport {
         User user = newUser();
         UUID programId = givenProgram(user, "ProgramA");
         UUID workoutId = givenWorkout(user, givenProgramItem(user, programId, "V0"), "Push");
-        WorkoutExercise exercise = new WorkoutExercise(UUID.randomUUID(), findWorkout(workoutId), "bench-press", "V0", SupersetPartner.NONE);
-        WorkoutSet set = new WorkoutSet(UUID.randomUUID(), exercise, SetType.WORKING, "V0");
+        WorkoutExercise exercise = new WorkoutExercise(UUID.randomUUID(), findWorkout(workoutId), "barbell_bench_press", "V0", SupersetPartner.NONE);
+        WorkoutSet set = new WorkoutSet(UUID.randomUUID(), exercise, null, "V0", SetType.WORKING, new WorkoutSet.Targets(8, 10, null, null));
         em.persist(exercise);
         em.persist(set);
         flushAndClear();
@@ -101,7 +101,7 @@ class SyncPushProgramDeleteTest extends SyncPushTestSupport {
     void conflictWhenBaseVersionIsStale() {
         User user = newUser();
         UUID programId = givenProgram(user, "ProgramA");
-        push(user, programUpdate(programId, 0, Map.of("name", "Renamed")));
+        push(user, programUpdate(programId, 0, programValues("Renamed")));
         flushAndClear();
 
         PushResponse response = push(user, programDelete(programId, 0));
@@ -164,7 +164,7 @@ class SyncPushProgramDeleteTest extends SyncPushTestSupport {
         push(user, programDelete(programId, 0));
         flushAndClear();
 
-        assertThatThrownBy(() -> push(user, programUpdate(programId, 1, Map.of("name", "Renamed"))))
+        assertThatThrownBy(() -> push(user, programUpdate(programId, 1, programValues("Renamed"))))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Program not found");
     }

@@ -1,5 +1,7 @@
 package com.liftcode.liftcode_server.sync.service;
 
+import java.util.List;
+import java.util.ArrayList;
 import com.liftcode.liftcode_server.program.domain.ProgramItem;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
@@ -129,5 +131,21 @@ class SyncPushProgramItemCreateTest extends SyncPushTestSupport {
         assertThat(result.status()).isEqualTo(CONFLICT);
         assertThat(result.resources()).containsExactly(new ResourceVersion(PROGRAM_ITEM, holder, 0));
         assertThat(programItemRepository.existsById(itemId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("일이 이미 14개인 Program 에 추가하면 CONFLICT 로 응답하고 저장된 아이템을 담는다")
+    void conflictWhenItemLimitPassed() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        List<UUID> itemIds = new ArrayList<>();
+        for (char key = 'a'; key < 'a' + 14; key++) {
+            itemIds.add(givenProgramItem(user, programId, key + "0"));
+        }
+
+        PushResult result = push(user, programItemCreate(UUID.randomUUID(), programId, "u0")).results().get(0);
+
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).extracting(ResourceVersion::resourceId).containsExactlyInAnyOrderElementsOf(itemIds);
     }
 }

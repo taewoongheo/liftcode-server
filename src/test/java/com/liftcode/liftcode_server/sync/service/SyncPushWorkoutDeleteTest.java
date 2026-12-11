@@ -71,8 +71,8 @@ class SyncPushWorkoutDeleteTest extends SyncPushTestSupport {
     void deleteExercisesAndSetsWithWorkout() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, givenProgramItem(user, givenProgram(user, "ProgramA"), "V0"), "Push");
-        WorkoutExercise exercise = new WorkoutExercise(UUID.randomUUID(), findWorkout(workoutId), "bench-press", "V0", SupersetPartner.NONE);
-        WorkoutSet set = new WorkoutSet(UUID.randomUUID(), exercise, SetType.WORKING, "V0");
+        WorkoutExercise exercise = new WorkoutExercise(UUID.randomUUID(), findWorkout(workoutId), "barbell_bench_press", "V0", SupersetPartner.NONE);
+        WorkoutSet set = new WorkoutSet(UUID.randomUUID(), exercise, null, "V0", SetType.WORKING, new WorkoutSet.Targets(8, 10, null, null));
         em.persist(exercise);
         em.persist(set);
         flushAndClear();

@@ -26,6 +26,7 @@ class SyncPushProgramUpdateValidationTest extends SyncPushTestSupport {
         UUID programId = givenProgram(user, "Original");
         Map<String, Object> values = new HashMap<>();
         values.put("name", null);
+        values.put("progressStartedAt", STARTED_AT);
 
         assertThatThrownBy(() -> push(user, programUpdate(programId, 0, values)))
                 .isInstanceOf(InvalidRequestException.class)
@@ -42,6 +43,7 @@ class SyncPushProgramUpdateValidationTest extends SyncPushTestSupport {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
         Map<String, Object> values = new HashMap<>();
+        values.put("name", "Original");
         values.put("progressStartedAt", null);
 
         assertThatThrownBy(() -> push(user, programUpdate(programId, 0, values)))
@@ -55,7 +57,7 @@ class SyncPushProgramUpdateValidationTest extends SyncPushTestSupport {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
-        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, Map.of("progressStartedAt", ""))))
+        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, Map.of("name", "Original", "progressStartedAt", ""))))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("progressStartedAt");
 
@@ -68,7 +70,7 @@ class SyncPushProgramUpdateValidationTest extends SyncPushTestSupport {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
-        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, Map.of("name", "   "))))
+        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, programValues("   "))))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("name");
     }
@@ -79,22 +81,33 @@ class SyncPushProgramUpdateValidationTest extends SyncPushTestSupport {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
-        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, Map.of("name", "a".repeat(51)))))
+        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, programValues("a".repeat(51)))))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("name");
     }
 
     @Test
-    @DisplayName("values 가 비어 있으면 요청을 거부한다")
+    @DisplayName("values 가 비어 있으면 빠진 필드가 있어 요청을 거부한다")
     void rejectEmptyValues() {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
         assertThatThrownBy(() -> push(user, programUpdate(programId, 0, Map.of())))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessage("Field 'values' must not be empty");
+                .hasMessage("Missing or invalid value for field 'name'");
 
         assertThat(changeLogCount(user)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("바뀐 필드만 보내면 나머지 필드가 빠져서 요청을 거부한다")
+    void rejectChangedFieldsOnly() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "Original");
+
+        assertThatThrownBy(() -> push(user, programUpdate(programId, 0, Map.of("name", "Renamed"))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessage("Missing or invalid value for field 'progressStartedAt'");
     }
 
     @Test
@@ -135,7 +148,7 @@ class SyncPushProgramUpdateValidationTest extends SyncPushTestSupport {
     void rejectMissingProgram() {
         User user = newUser();
 
-        assertThatThrownBy(() -> push(user, programUpdate(UUID.randomUUID(), 0, Map.of("name", "Renamed"))))
+        assertThatThrownBy(() -> push(user, programUpdate(UUID.randomUUID(), 0, programValues("Renamed"))))
                 .isInstanceOf(InvalidRequestException.class);
 
         assertThat(changeLogCount(user)).isZero();

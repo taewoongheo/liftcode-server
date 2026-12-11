@@ -28,7 +28,7 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
         User user = newUser();
 
         assertThatThrownBy(() -> push(user,
-                workoutExerciseCreate(UUID.randomUUID(), UUID.randomUUID(), "bench-press", "V0")))
+                workoutExerciseCreate(UUID.randomUUID(), UUID.randomUUID(), "barbell_bench_press", "V0")))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Workout not found");
     }
@@ -41,7 +41,7 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
         UUID workoutId = givenWorkout(owner, "Owner's");
         UUID exerciseId = UUID.randomUUID();
 
-        assertThatThrownBy(() -> push(other, workoutExerciseCreate(exerciseId, workoutId, "bench-press", "V0")))
+        assertThatThrownBy(() -> push(other, workoutExerciseCreate(exerciseId, workoutId, "barbell_bench_press", "V0")))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Resource belongs to another user");
 
@@ -53,14 +53,14 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
     void rejectExerciseIdOwnedByAnotherUser() {
         User owner = newUser();
         User other = newUser();
-        UUID exerciseId = givenWorkoutExercise(owner, givenWorkout(owner, "Owner's"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(owner, givenWorkout(owner, "Owner's"), "barbell_bench_press", "V0");
         UUID otherWorkout = givenWorkout(other, "Other's");
 
-        assertThatThrownBy(() -> push(other, workoutExerciseCreate(exerciseId, otherWorkout, "barbell-squat", "V0")))
+        assertThatThrownBy(() -> push(other, workoutExerciseCreate(exerciseId, otherWorkout, "front_squat_barbell", "V0")))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Resource belongs to another user");
 
-        assertThat(findWorkoutExercise(exerciseId).getExerciseKey()).isEqualTo("bench-press");
+        assertThat(findWorkoutExercise(exerciseId).getExerciseKey()).isEqualTo("barbell_bench_press");
     }
 
     @ParameterizedTest
@@ -82,7 +82,7 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
 
-        assertThatThrownBy(() -> push(user, workoutExerciseCreate(UUID.randomUUID(), workoutId, "bench-press", sortKey)))
+        assertThatThrownBy(() -> push(user, workoutExerciseCreate(UUID.randomUUID(), workoutId, "barbell_bench_press", sortKey)))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("canonical fractional index");
     }
@@ -92,7 +92,7 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
     void rejectMissingSupersetWith() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NONE));
+        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "barbell_bench_press", "V0", SupersetPartner.NONE));
         values.remove("supersetWith");
 
         assertThatThrownBy(() -> push(user, new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, null, values)))
@@ -106,7 +106,7 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
     void rejectUnknownSupersetWith(String supersetWith) {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NONE));
+        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "barbell_bench_press", "V0", SupersetPartner.NONE));
         values.put("supersetWith", supersetWith);
 
         assertThatThrownBy(() -> push(user, new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, null, values)))
@@ -118,7 +118,7 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
     void rejectSets() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NONE));
+        Map<String, Object> values = new HashMap<>(workoutExerciseValues(workoutId, "barbell_bench_press", "V0", SupersetPartner.NONE));
         values.put("sets", List.of());
 
         assertThatThrownBy(() -> push(user, new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, null, values)))
@@ -132,7 +132,7 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
         PushChange change = new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, 0,
-                workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NONE));
+                workoutExerciseValues(workoutId, "barbell_bench_press", "V0", SupersetPartner.NONE));
 
         assertThatThrownBy(() -> push(user, change))
                 .isInstanceOf(InvalidRequestException.class)
@@ -146,8 +146,8 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
         UUID workoutId = givenWorkout(user, "Push");
 
         assertThatThrownBy(() -> push(user,
-                workoutExerciseCreate(UUID.randomUUID(), workoutId, "bench-press", "V0"),
-                workoutExerciseCreate(UUID.randomUUID(), workoutId, "bench-press", "k0")))
+                workoutExerciseCreate(UUID.randomUUID(), workoutId, "barbell_bench_press", "V0"),
+                workoutExerciseCreate(UUID.randomUUID(), workoutId, "barbell_bench_press", "k0")))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("more than once");
     }
@@ -158,10 +158,21 @@ class SyncPushWorkoutExerciseCreateValidationTest extends SyncPushTestSupport {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
         PushChange change = new PushChange(WORKOUT_EXERCISE, UUID.randomUUID(), CREATE, null,
-                workoutExerciseValues(workoutId, "bench-press", "V0", SupersetPartner.NEXT));
+                workoutExerciseValues(workoutId, "barbell_bench_press", "V0", SupersetPartner.NEXT));
 
         assertThatThrownBy(() -> push(user, change))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("Superset link broken");
+    }
+
+    @Test
+    @DisplayName("카탈로그에 없는 운동이면 요청을 거부한다")
+    void rejectExerciseNotInCatalog() {
+        User user = newUser();
+        UUID workoutId = givenWorkout(user, "Push");
+
+        assertThatThrownBy(() -> push(user, workoutExerciseCreate(UUID.randomUUID(), workoutId, "moon_press", "V0")))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("Exercise not in the catalog: moon_press");
     }
 }

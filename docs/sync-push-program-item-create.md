@@ -41,7 +41,7 @@ Program items use the same endpoint and request shape as programs: `POST /sync/{
 | `programId` | UUID | The item's program. It exists on the server or is created in the same operation. |
 | `sortKey` | string | The item's position in the program, as a fractional index. Items sort in ascending key order. |
 
-Both keys are required and cannot be null. An item does not reference its workout; a workout references its item with `programItemId` (see `sync-push-workout-create.md`).
+Both keys are required and cannot be null. A program has at most 14 items, as the client's editor allows. An item does not reference its workout; a workout references its item with `programItemId` (see `sync-push-workout-create.md`).
 
 The client generates the key at a random point between the keys of the item's neighbors, not at their midpoint (see "Fractional indexing for ordered items" in `SCHEMA_CHANGES.md`). The server only checks that the key is canonical: at least two base-62 digits, not `00`, and no trailing `0` beyond the first two digits.
 
@@ -51,11 +51,12 @@ The client generates the key at a random point between the keys of the item's ne
 2. Reject the request with 400 if `baseVersion` is not null, a key is missing, null, or unknown, `sortKey` is not canonical, or the change kind is not `CREATE`.
 3. If an item with the same ID exists and belongs to the user, respond with `CONFLICT` and its current version, as program creates do. If it belongs to another user, reject the request with 400.
 4. If a stored item in the program already has the `sortKey`, respond with `CONFLICT` and that item's version: another device put an item at the same key while this device was offline. An item that the operation changes does not count, because a client generates a new key between the keys it knows and never reuses one of them.
-5. Apply the operation's changes with each parent before its children, whatever order the client sent them in. The order follows the declaration order of `SyncResourceType`, so a program is applied before its items. The server writes each change before it applies the next, so an item can take the key of an item deleted earlier in the operation.
-6. When applying the item, reject the request with 400 if the program does not exist, including one that another device deleted, or belongs to another user.
-7. Save the item at version 0 and record the change in `sync_change_log` with the values as the server stored them. A `sortKey` sent as the number `123` is recorded as the string `"123"`, as it is stored. The log lists the changes in the order the server applied them.
+5. Count the items of each program the operation touches, as the operation would leave them. If a program would have more than 14, respond with `CONFLICT` and the versions of its stored items that the operation does not change: two devices each added items offline. If the operation's own items pass the limit, reject the request with 400.
+6. Apply the operation's changes with each parent before its children, whatever order the client sent them in. The order follows the declaration order of `SyncResourceType`, so a program is applied before its items. The server writes each change before it applies the next, so an item can take the key of an item deleted earlier in the operation.
+7. When applying the item, reject the request with 400 if the program does not exist, including one that another device deleted, or belongs to another user.
+8. Save the item at version 0 and record the change in `sync_change_log` with the values as the server stored them. A `sortKey` sent as the number `123` is recorded as the string `"123"`, as it is stored. The log lists the changes in the order the server applied them.
 
-The server finds a conflict in step 3 or 4 before it writes anything of the operation, so it applies nothing of the operation, and the operations before it stay applied, as for every `CONFLICT`. Two items of the operation with the same key are a client bug, and the database's unique key fails the push with 500.
+The server finds a conflict in steps 3 to 5 before it writes anything of the operation, so it applies nothing of the operation, and the operations before it stay applied, as for every `CONFLICT`. Two items of the operation with the same key are a client bug, and the database's unique key fails the push with 500.
 
 A missing parent fails the whole push with 400. A device pulls a parent's `DELETE` before it pushes and drops its pending changes below that parent, so this happens only when the delete lands between the device's pull and push, and the next sync pulls the `DELETE` (see "Conflicts" in `SCHEMA_CHANGES.md`).
 

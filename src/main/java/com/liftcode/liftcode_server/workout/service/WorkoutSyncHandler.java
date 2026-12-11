@@ -82,10 +82,8 @@ class WorkoutSyncHandler implements SyncHandler {
                     throw new InvalidRequestException(
                             "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
-                UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
-                if (parsedValues.name() != null) {
-                    requireValidWorkoutName(parsedValues.name());
-                }
+                UpdateValues parsedValues = valuesReader.readAll(pushChange.values(), UpdateValues.class);
+                requireValidWorkoutName(parsedValues.name());
                 return new Update(pushChange, parsedValues);
             }
             case DELETE -> {
@@ -200,9 +198,8 @@ class WorkoutSyncHandler implements SyncHandler {
 
                 Workout workout = workoutRepository.findById(pushChange.resourceId())
                         .orElseThrow(() -> new InvalidRequestException("Workout not found: " + pushChange.resourceId()));
-                if (parsedValues.name() != null) {
-                    workout.changeName(parsedValues.name());
-                }
+                UpdateValues storedValues = UpdateValues.of(workout);
+                workout.changeName(parsedValues.name());
                 // The version is incremented at flush, and an unchanged name leaves it as it was.
                 workoutRepository.flush();
 
@@ -211,7 +208,7 @@ class WorkoutSyncHandler implements SyncHandler {
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         workout.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();

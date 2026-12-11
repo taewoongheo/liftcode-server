@@ -18,12 +18,18 @@ import static jakarta.persistence.CascadeType.ALL;
 /**
  * An exercise in a workout. Its ID is random, as a program item's is. A workout has each exercise once, and a superset
  * links two adjacent exercises. These rules span several exercises, so {@link ExerciseLineup} checks them.
+ * <p>
+ * The exercise key never changes, so a set can be checked against what its exercise measures without looking at
+ * other changes. A client swaps an exercise by deleting it and creating another one.
  */
 @Entity
 @Table(name = "workout_exercises", uniqueConstraints = @UniqueConstraint(columnNames = {"workout_id", "sort_key"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class WorkoutExercise extends OrderedItem {
+
+    /** The sets an exercise has at most, as the app's editor allows. */
+    public static final int MAX_SETS = 20;
 
     @Id
     private UUID id;
@@ -39,11 +45,6 @@ public class WorkoutExercise extends OrderedItem {
         this.workout = workout;
         this.exerciseKey = exerciseKey;
         this.supersetWith = supersetWith;
-    }
-
-    /** Swaps the exercise for another one. Its sets stay. */
-    public void changeExerciseKey(@NonNull String exerciseKey) {
-        this.exerciseKey = exerciseKey;
     }
 
     /** Links or unlinks the exercise. A client changes both exercises of a pair in one operation. */

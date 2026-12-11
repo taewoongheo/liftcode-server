@@ -5,10 +5,8 @@ import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
 import com.liftcode.liftcode_server.sync.dto.push.PushResult;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
-import com.liftcode.liftcode_server.workout.domain.SetType;
 import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
-import com.liftcode.liftcode_server.workout.domain.WorkoutSet;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -28,9 +26,9 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     @DisplayName("sortKey 를 바꾸면 운동을 옮기고 버전 1 로 기록한다")
     void moveExercise() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
 
-        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "k0")));
+        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, workoutExerciseUpdateValues("k0", SupersetPartner.NONE)));
         flushAndClear();
 
         PushResult result = response.results().get(0);
@@ -42,16 +40,16 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("두 운동을 슈퍼셋으로 연결하면 한 operation 에서 양쪽을 모두 바꾸고 둘 다 버전 1 로 기록한다")
+    @DisplayName("두 운동을 슈퍼셋으로 연결하면 한 operation 에서 양쪽을 모두 바꾸고, 둘 다 버전 1 과 바뀐 supersetWith 만 기록한다")
     void linkSuperset() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID first = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-        UUID second = givenWorkoutExercise(user, workoutId, "barbell-row", "k0");
+        UUID first = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
+        UUID second = givenWorkoutExercise(user, workoutId, "bent_over_row_barbell", "k0");
 
         PushResponse response = push(user,
-                workoutExerciseUpdate(first, 0, Map.of("supersetWith", "NEXT")),
-                workoutExerciseUpdate(second, 0, Map.of("supersetWith", "PREVIOUS")));
+                workoutExerciseUpdate(first, 0, workoutExerciseUpdateValues("V0", SupersetPartner.NEXT)),
+                workoutExerciseUpdate(second, 0, workoutExerciseUpdateValues("k0", SupersetPartner.PREVIOUS)));
         flushAndClear();
 
         assertThat(findWorkoutExercise(first).getSupersetWith()).isEqualTo(SupersetPartner.NEXT);
@@ -66,17 +64,17 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     void conflictWhenLinksShareExercise() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID first = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-        UUID second = givenWorkoutExercise(user, workoutId, "barbell-row", "k0");
-        UUID third = givenWorkoutExercise(user, workoutId, "barbell-squat", "s0");
+        UUID first = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
+        UUID second = givenWorkoutExercise(user, workoutId, "bent_over_row_barbell", "k0");
+        UUID third = givenWorkoutExercise(user, workoutId, "front_squat_barbell", "s0");
         push(user,
-                workoutExerciseUpdate(first, 0, Map.of("supersetWith", "NEXT")),
-                workoutExerciseUpdate(second, 0, Map.of("supersetWith", "PREVIOUS")));
+                workoutExerciseUpdate(first, 0, workoutExerciseUpdateValues("V0", SupersetPartner.NEXT)),
+                workoutExerciseUpdate(second, 0, workoutExerciseUpdateValues("k0", SupersetPartner.PREVIOUS)));
         flushAndClear();
 
         PushResponse response = push(user,
-                workoutExerciseUpdate(second, 0, Map.of("supersetWith", "NEXT")),
-                workoutExerciseUpdate(third, 0, Map.of("supersetWith", "PREVIOUS")));
+                workoutExerciseUpdate(second, 0, workoutExerciseUpdateValues("k0", SupersetPartner.NEXT)),
+                workoutExerciseUpdate(third, 0, workoutExerciseUpdateValues("s0", SupersetPartner.PREVIOUS)));
         flushAndClear();
 
         PushResult result = response.results().get(0);
@@ -89,39 +87,20 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("exerciseKey 를 바꾸면 같은 ID 로 운동을 교체하고 세트는 그대로 둔다")
-    void swapExercise() {
-        User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
-        WorkoutSet set = new WorkoutSet(UUID.randomUUID(), findWorkoutExercise(exerciseId), SetType.WORKING, "V0");
-        em.persist(set);
-        flushAndClear();
-
-        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("exerciseKey", "barbell-squat")));
-        flushAndClear();
-
-        WorkoutExercise exercise = findWorkoutExercise(exerciseId);
-        assertThat(exercise.getExerciseKey()).isEqualTo("barbell-squat");
-        assertThat(exercise.getVersion()).isEqualTo(1);
-        assertThat(em.find(WorkoutSet.class, set.getId())).isNotNull();
-        assertThat(loggedChanges(response)).containsExactly(
-                new SyncChange(WORKOUT_EXERCISE, exerciseId, UPDATE, 1, Map.of("exerciseKey", "barbell-squat")));
-    }
-
-    @Test
-    @DisplayName("지금과 같은 값을 보내면 반영하되 버전은 그대로다")
+    @DisplayName("지금과 같은 값을 보내면 반영하되 버전은 그대로이고, 바뀐 필드가 없어 값 없이 기록한다")
     void keepVersionForSameValues() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
 
         PushResponse response = push(user,
-                workoutExerciseUpdate(exerciseId, 0,
-                        Map.of("sortKey", "V0", "exerciseKey", "bench-press", "supersetWith", "NONE")));
+                workoutExerciseUpdate(exerciseId, 0, workoutExerciseUpdateValues("V0", SupersetPartner.NONE)));
         flushAndClear();
 
         PushResult result = response.results().get(0);
         assertThat(result.status()).isEqualTo(APPLIED);
         assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, exerciseId, 0));
+        assertThat(loggedChanges(response))
+                .containsExactly(new SyncChange(WORKOUT_EXERCISE, exerciseId, UPDATE, 0, Map.of()));
     }
 
     @Test
@@ -129,10 +108,10 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     void keepWorkoutAndOtherExercises() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID moved = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-        UUID kept = givenWorkoutExercise(user, workoutId, "barbell-squat", "k0");
+        UUID moved = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
+        UUID kept = givenWorkoutExercise(user, workoutId, "front_squat_barbell", "k0");
 
-        push(user, workoutExerciseUpdate(moved, 0, Map.of("sortKey", "z0")));
+        push(user, workoutExerciseUpdate(moved, 0, workoutExerciseUpdateValues("z0", SupersetPartner.NONE)));
         flushAndClear();
 
         assertThat(findWorkout(workoutId).getVersion()).isEqualTo(0);
@@ -143,11 +122,11 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     @DisplayName("baseVersion 이 현재 버전과 다르면 CONFLICT 로 응답하고 운동을 바꾸지 않는다")
     void conflictWhenBaseVersionIsStale() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
-        push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "k0")));
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
+        push(user, workoutExerciseUpdate(exerciseId, 0, workoutExerciseUpdateValues("k0", SupersetPartner.NONE)));
         flushAndClear();
 
-        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "z0")));
+        PushResponse response = push(user, workoutExerciseUpdate(exerciseId, 0, workoutExerciseUpdateValues("z0", SupersetPartner.NONE)));
         flushAndClear();
 
         PushResult result = response.results().get(0);
@@ -161,10 +140,10 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     void conflictWhenSortKeyTaken() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID moved = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-        UUID holder = givenWorkoutExercise(user, workoutId, "barbell-squat", "k0");
+        UUID moved = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
+        UUID holder = givenWorkoutExercise(user, workoutId, "front_squat_barbell", "k0");
 
-        PushResult result = push(user, workoutExerciseUpdate(moved, 0, Map.of("sortKey", "k0"))).results().get(0);
+        PushResult result = push(user, workoutExerciseUpdate(moved, 0, workoutExerciseUpdateValues("k0", SupersetPartner.NONE))).results().get(0);
         flushAndClear();
 
         assertThat(result.status()).isEqualTo(CONFLICT);
@@ -177,15 +156,15 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     void conflictWhenMovedIntoSuperset() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID front = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-        UUID back = givenWorkoutExercise(user, workoutId, "barbell-row", "k0");
-        UUID moved = givenWorkoutExercise(user, workoutId, "barbell-squat", "s0");
+        UUID front = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
+        UUID back = givenWorkoutExercise(user, workoutId, "bent_over_row_barbell", "k0");
+        UUID moved = givenWorkoutExercise(user, workoutId, "front_squat_barbell", "s0");
         push(user,
-                workoutExerciseUpdate(front, 0, Map.of("supersetWith", "NEXT")),
-                workoutExerciseUpdate(back, 0, Map.of("supersetWith", "PREVIOUS")));
+                workoutExerciseUpdate(front, 0, workoutExerciseUpdateValues("V0", SupersetPartner.NEXT)),
+                workoutExerciseUpdate(back, 0, workoutExerciseUpdateValues("k0", SupersetPartner.PREVIOUS)));
         flushAndClear();
 
-        PushResult result = push(user, workoutExerciseUpdate(moved, 0, Map.of("sortKey", "d0"))).results().get(0);
+        PushResult result = push(user, workoutExerciseUpdate(moved, 0, workoutExerciseUpdateValues("d0", SupersetPartner.NONE))).results().get(0);
         flushAndClear();
 
         assertThat(result.status()).isEqualTo(CONFLICT);
@@ -202,39 +181,22 @@ class SyncPushWorkoutExerciseUpdateTest extends SyncPushTestSupport {
     void moveIntoSupersetAndUnlink() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID front = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-        UUID back = givenWorkoutExercise(user, workoutId, "barbell-row", "k0");
-        UUID moved = givenWorkoutExercise(user, workoutId, "barbell-squat", "s0");
+        UUID front = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
+        UUID back = givenWorkoutExercise(user, workoutId, "bent_over_row_barbell", "k0");
+        UUID moved = givenWorkoutExercise(user, workoutId, "front_squat_barbell", "s0");
         push(user,
-                workoutExerciseUpdate(front, 0, Map.of("supersetWith", "NEXT")),
-                workoutExerciseUpdate(back, 0, Map.of("supersetWith", "PREVIOUS")));
+                workoutExerciseUpdate(front, 0, workoutExerciseUpdateValues("V0", SupersetPartner.NEXT)),
+                workoutExerciseUpdate(back, 0, workoutExerciseUpdateValues("k0", SupersetPartner.PREVIOUS)));
         flushAndClear();
 
         PushResult result = push(user,
-                workoutExerciseUpdate(moved, 0, Map.of("sortKey", "d0")),
-                workoutExerciseUpdate(front, 1, Map.of("supersetWith", "NONE")),
-                workoutExerciseUpdate(back, 1, Map.of("supersetWith", "NONE"))).results().get(0);
+                workoutExerciseUpdate(moved, 0, workoutExerciseUpdateValues("d0", SupersetPartner.NONE)),
+                workoutExerciseUpdate(front, 1, workoutExerciseUpdateValues("V0", SupersetPartner.NONE)),
+                workoutExerciseUpdate(back, 1, workoutExerciseUpdateValues("k0", SupersetPartner.NONE))).results().get(0);
         flushAndClear();
 
         assertThat(result.status()).isEqualTo(APPLIED);
         assertThat(findWorkoutExercise(moved).getSortKey()).isEqualTo("d0");
         assertThat(findWorkoutExercise(front).getSupersetWith()).isEqualTo(SupersetPartner.NONE);
-    }
-
-    @Test
-    @DisplayName("다른 운동이 이미 있는 운동으로 교체하면 CONFLICT 로 응답하고 그 운동을 담는다")
-    void conflictWhenSwappedToExistingExercise() {
-        User user = newUser();
-        UUID workoutId = givenWorkout(user, "Push");
-        UUID existing = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-        UUID swapped = givenWorkoutExercise(user, workoutId, "barbell-squat", "k0");
-
-        PushResult result = push(user, workoutExerciseUpdate(swapped, 0, Map.of("exerciseKey", "bench-press")))
-                .results().get(0);
-        flushAndClear();
-
-        assertThat(result.status()).isEqualTo(CONFLICT);
-        assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT_EXERCISE, existing, 0));
-        assertThat(findWorkoutExercise(swapped).getExerciseKey()).isEqualTo("barbell-squat");
     }
 }

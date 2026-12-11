@@ -32,7 +32,7 @@ class SyncPushWorkoutExerciseDeleteValidationTest extends SyncPushTestSupport {
     void rejectExerciseOwnedByAnotherUser() {
         User owner = newUser();
         User other = newUser();
-        UUID exerciseId = givenWorkoutExercise(owner, givenWorkout(owner, "Owner's"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(owner, givenWorkout(owner, "Owner's"), "barbell_bench_press", "V0");
 
         assertThatThrownBy(() -> push(other, workoutExerciseDelete(exerciseId, 0)))
                 .isInstanceOf(InvalidRequestException.class)
@@ -45,7 +45,7 @@ class SyncPushWorkoutExerciseDeleteValidationTest extends SyncPushTestSupport {
     @DisplayName("baseVersion 이 없으면 요청을 거부한다")
     void rejectMissingBaseVersion() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
         PushChange change = new PushChange(WORKOUT_EXERCISE, exerciseId, DELETE, null, null);
 
         assertThatThrownBy(() -> push(user, change))
@@ -57,7 +57,7 @@ class SyncPushWorkoutExerciseDeleteValidationTest extends SyncPushTestSupport {
     @DisplayName("values 가 있으면 요청을 거부한다")
     void rejectValues() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
         PushChange change = new PushChange(WORKOUT_EXERCISE, exerciseId, DELETE, 0, Map.of("sortKey", "k0"));
 
         assertThatThrownBy(() -> push(user, change))

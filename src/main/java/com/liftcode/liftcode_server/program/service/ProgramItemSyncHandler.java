@@ -18,6 +18,7 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
+import com.liftcode.liftcode_server.sync.service.RuleConflicts;
 import com.liftcode.liftcode_server.sync.service.SyncHandler;
 import com.liftcode.liftcode_server.sync.service.SyncService;
 import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
@@ -26,6 +27,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,7 +48,8 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.P
  * An item's program may be created in the same operation, so the handler checks the program when it applies
  * the item, not in {@link #findConflicts}. {@link SyncService} applies programs before their items, so the
  * program is saved by then. A missing program fails the whole push with 400, which rolls back every change.
- * A sort key that another item holds is a conflict, found in {@link #findConflicts} before anything is applied.
+ * A sort key that another item holds, or more than {@link Program#MAX_ITEMS} items in a program, is a conflict, found
+ * in {@link #findConflicts} before anything is applied.
  * <p>
  * Deleting a program deletes its items in the database without a {@code DELETE} for each item
  * (see {@code SyncService#readResources}). A client deletes an item on its own only when it removes one item.
@@ -81,10 +85,8 @@ class ProgramItemSyncHandler implements SyncHandler {
                     throw new InvalidRequestException(
                             "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
-                UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
-                if (parsedValues.sortKey() != null) {
-                    requireCanonicalSortKey(parsedValues.sortKey());
-                }
+                UpdateValues parsedValues = valuesReader.readAll(pushChange.values(), UpdateValues.class);
+                requireCanonicalSortKey(parsedValues.sortKey());
                 return new Update(pushChange, parsedValues);
             }
             case DELETE -> {
@@ -160,7 +162,28 @@ class ProgramItemSyncHandler implements SyncHandler {
         if (!conflicts.isEmpty()) {
             return conflicts;
         }
-        return findTakenSortKeys(user, changes, existingItems);
+        return findBrokenRules(user, changes, existingItems);
+    }
+
+    /**
+     * Checks the rules each program keeps, over the stored items of the programs the changes touch. Two devices can
+     * break a rule together by changing different items, so a broken rule is a conflict on the other device's items.
+     */
+    private List<ResourceVersion> findBrokenRules(User user, List<ParsedChange> changes,
+                                                  Map<UUID, ProgramItem> existingItems) {
+        Set<UUID> programIds = changes.stream().map(change -> programIdOf(change, existingItems)).collect(Collectors.toSet());
+        List<ProgramItem> storedItems = programItemRepository.findAllInPrograms(user, programIds);
+
+        List<ResourceVersion> takenSortKeys = findTakenSortKeys(changes, storedItems, existingItems);
+        if (!takenSortKeys.isEmpty()) {
+            return takenSortKeys;
+        }
+
+        RuleConflicts conflicts = new RuleConflicts(PROGRAM_ITEM, changes,
+                storedItems.stream().collect(Collectors.toMap(ProgramItem::getId, ProgramItem::getVersion)));
+        itemIdsAfter(changes, storedItems, existingItems).forEach(
+                (programId, itemIds) -> checkItemLimit(conflicts, programId, itemIds));
+        return conflicts.toList();
     }
 
     /**
@@ -172,11 +195,10 @@ class ProgramItemSyncHandler implements SyncHandler {
      * Items that the operation itself changes are not compared. A client picks a new {@code sortKey} between the
      * keys it already knows, so it never picks the key of an item it changes.
      */
-    private List<ResourceVersion> findTakenSortKeys(User user, List<ParsedChange> changes,
-                                                    Map<UUID, ProgramItem> existingItems) {
+    private static List<ResourceVersion> findTakenSortKeys(List<ParsedChange> changes, List<ProgramItem> storedItems,
+                                                           Map<UUID, ProgramItem> existingItems) {
         Set<UUID> changedIds = changes.stream().map(change -> change.pushChange().resourceId()).collect(Collectors.toSet());
-        Set<UUID> programIds = changes.stream().map(change -> programIdOf(change, existingItems)).collect(Collectors.toSet());
-        List<ProgramItem> otherItems = programItemRepository.findAllInPrograms(user, programIds).stream()
+        List<ProgramItem> otherItems = storedItems.stream()
                 .filter(item -> !changedIds.contains(item.getId()))
                 .toList();
 
@@ -196,6 +218,33 @@ class ProgramItemSyncHandler implements SyncHandler {
                     .forEach(item -> conflicts.add(new ResourceVersion(PROGRAM_ITEM, item.getId(), item.getVersion())));
         }
         return conflicts;
+    }
+
+    /** Two devices that each add days offline can together pass the limit that each of them keeps. */
+    private static void checkItemLimit(RuleConflicts conflicts, UUID programId, Set<UUID> itemIds) {
+        if (itemIds.size() > Program.MAX_ITEMS) {
+            conflicts.add("Program " + programId + " has more than " + Program.MAX_ITEMS + " items", itemIds);
+        }
+    }
+
+    /** Returns the item IDs of each program the changes touch, as the operation would leave them. */
+    private static Map<UUID, Set<UUID>> itemIdsAfter(List<ParsedChange> changes, List<ProgramItem> storedItems,
+                                                     Map<UUID, ProgramItem> existingItems) {
+        Map<UUID, Set<UUID>> itemIdsByProgram = new LinkedHashMap<>();
+        for (ProgramItem item : storedItems) {
+            itemIdsByProgram.computeIfAbsent(item.getProgram().getId(), id -> new LinkedHashSet<>()).add(item.getId());
+        }
+        for (ParsedChange change : changes) {
+            Set<UUID> itemIds = itemIdsByProgram.computeIfAbsent(
+                    programIdOf(change, existingItems), id -> new LinkedHashSet<>());
+            switch (change) {
+                case Creation creation -> itemIds.add(creation.pushChange().resourceId());
+                case Deletion deletion -> itemIds.remove(deletion.pushChange().resourceId());
+                default -> {
+                }
+            }
+        }
+        return itemIdsByProgram;
     }
 
     /** A created item names its program. An updated or deleted one is stored, so its program is known. */
@@ -232,9 +281,9 @@ class ProgramItemSyncHandler implements SyncHandler {
                         .orElseThrow(() -> new InvalidRequestException(
                                 "Program item not found: " + pushChange.resourceId()));
 
-                if (parsedValues.sortKey() != null) {
-                    item.changeSortKey(parsedValues.sortKey());
-                }
+                UpdateValues storedValues = UpdateValues.of(item);
+                item.changeSortKey(parsedValues.sortKey());
+                // The version is incremented at flush, and an unchanged key leaves it as it was.
                 programItemRepository.flush();
 
                 return new SyncChange(
@@ -242,7 +291,7 @@ class ProgramItemSyncHandler implements SyncHandler {
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         item.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();

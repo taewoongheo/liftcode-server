@@ -7,7 +7,9 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResponse;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.SetType;
 import com.liftcode.liftcode_server.workout.dto.WorkoutExerciseState;
+import com.liftcode.liftcode_server.workout.dto.WorkoutSetState;
 import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import com.liftcode.liftcode_server.workout.dto.WorkoutState;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +29,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.P
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_SET;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -58,7 +61,7 @@ class SyncPullTest extends SyncPullTestSupport {
         UUID programA = UUID.randomUUID();
         UUID programB = UUID.randomUUID();
         long createdA = pushed(user, programCreate(programA, programValues("ProgramA")));
-        long renamedA = pushed(user, programUpdate(programA, 0, Map.of("name", "Renamed")));
+        long renamedA = pushed(user, programUpdate(programA, 0, programValues("Renamed")));
         long createdB = pushed(user, programCreate(programB, programValues("ProgramB")));
 
         PullResponse response = pull(user, UUID.randomUUID(), createdA);
@@ -77,7 +80,7 @@ class SyncPullTest extends SyncPullTestSupport {
         User user = newUser();
         UUID programId = UUID.randomUUID();
         long created = pushed(user, programCreate(programId, programValues("ProgramA")));
-        long renamed = pushed(user, programUpdate(programId, 0, Map.of("name", "Renamed")));
+        long renamed = pushed(user, programUpdate(programId, 0, programValues("Renamed")));
 
         PullResponse response = pull(user, UUID.randomUUID(), 0L);
 
@@ -119,7 +122,7 @@ class SyncPullTest extends SyncPullTestSupport {
         User user = newUser();
         UUID programId = UUID.randomUUID();
         pushed(user, programCreate(programId, programValues("ProgramA")));
-        pushed(user, programUpdate(programId, 0, Map.of("name", "Renamed")));
+        pushed(user, programUpdate(programId, 0, programValues("Renamed")));
 
         PullResponse response = pull(user, UUID.randomUUID(), 0L);
 
@@ -227,14 +230,34 @@ class SyncPullTest extends SyncPullTestSupport {
                 programCreate(programId, programValues("ProgramA")),
                 programItemCreate(itemId, programId, "V0"),
                 workoutCreate(workoutId, itemId, "Push"),
-                workoutExerciseCreate(exerciseId, workoutId, "bench-press", "V0"));
+                workoutExerciseCreate(exerciseId, workoutId, "barbell_bench_press", "V0"));
 
         PullResponse response = pull(user, UUID.randomUUID(), 0L);
 
         assertThat(response.resources()).endsWith(
                 PullResource.existing(WORKOUT, workoutId, 0, new WorkoutState(itemId, "Push")),
                 PullResource.existing(WORKOUT_EXERCISE, exerciseId, 0,
-                        new WorkoutExerciseState(workoutId, "bench-press", "V0", SupersetPartner.NONE)));
+                        new WorkoutExerciseState(workoutId, "barbell_bench_press", "V0", SupersetPartner.NONE)));
+    }
+
+    @Test
+    @DisplayName("운동의 세트는 운동 상태 다음에 부모와 null 인 목표까지 모든 값을 담아 돌려준다")
+    void returnWorkoutSetState() {
+        User user = newUser();
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
+        UUID drop = UUID.randomUUID();
+        UUID dropChild = UUID.randomUUID();
+        pushed(user,
+                workoutSetCreate(drop, workoutSetValues(exerciseId, null, "V0", SetType.DROP, 8, 10)),
+                workoutSetCreate(dropChild, workoutSetValues(exerciseId, drop, "k0", SetType.DROP, 6, 8)));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).endsWith(
+                PullResource.existing(WORKOUT_SET, drop, 0,
+                        new WorkoutSetState(exerciseId, null, "V0", SetType.DROP, 8, 10, null, null)),
+                PullResource.existing(WORKOUT_SET, dropChild, 0,
+                        new WorkoutSetState(exerciseId, drop, "k0", SetType.DROP, 6, 8, null, null)));
     }
 
     @Test

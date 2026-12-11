@@ -33,20 +33,22 @@ Updates use the same endpoint and request shape as creates: `POST /sync/{userId}
 | `resourceId` | The ID of an item that exists on the server |
 | `changeKind` | `UPDATE` |
 | `baseVersion` | The item's server version that the client last received. The first version is 0. |
-| `values` | Only the fields that changed |
+| `values` | Every field in the table below, changed or not |
 
 ## Values
 
-| Key | Type | Sent when |
+| Key | Type | Meaning |
 |---|---|---|
-| `sortKey` | string | The user moves the item within its program |
+| `sortKey` | string | The item's position in its program. The user moves the item by changing it. |
+
+An update sends every field, as a create does, with the current value of each field it does not change (see "Row-level sync" in `SCHEMA_CHANGES.md`). A missing field is an error, not "unchanged".
 
 The client generates the new key at a random point between the keys of the item's new neighbors, as for a create (see "Fractional indexing for ordered items" in `SCHEMA_CHANGES.md`). Moving an item changes only that item. The program and the other items keep their keys and versions.
 
 The server rejects the request with 400 when:
 
+- `values` is missing or leaves out `sortKey`, including `{}`.
 - `sortKey` is `null` or not a canonical fractional index.
-- `values` is empty (`{}`) or missing.
 - a key is not in the table above. This includes `programId`: an item cannot move to another program.
 
 ## Server processing
@@ -55,8 +57,8 @@ The server rejects the request with 400 when:
 2. Reject the request with 400 if `baseVersion` is missing, the values are invalid, the operation changes the same item more than once, the item does not exist, or it belongs to another user.
 3. If `baseVersion` differs from the item's current version, apply nothing and respond with `CONFLICT` and the current version, as program updates do.
 4. Otherwise, if a stored item in the program that the operation does not change has the new `sortKey`, respond with `CONFLICT` and that item's version, as for creates.
-5. Change the key. The item's version increases by 1 only when the key changes. An update to the current key is still `APPLIED` and recorded, with the version unchanged.
-6. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the sent fields as the server stored them. A `sortKey` sent as the number `123` is recorded as the string `"123"`, as it is stored.
+5. Change the key. The item's version increases by 1 only when the key changes. An update to the current key is still `APPLIED` and recorded, with the version unchanged and no values.
+6. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the fields whose value changed, as the server stored them. A `sortKey` sent as the number `123` is recorded as the string `"123"`, as it is stored.
 
 The server checks step 4 before it writes anything of the operation, so a conflict applies nothing of it, as for creates (`sync-push-program-item-create.md`).
 

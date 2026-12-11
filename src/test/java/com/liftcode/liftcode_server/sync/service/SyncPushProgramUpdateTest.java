@@ -30,7 +30,7 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
-        PushResponse response = push(user, programUpdate(programId, 0, Map.of("name", "Renamed")));
+        PushResponse response = push(user, programUpdate(programId, 0, programValues("Renamed")));
 
         PushResult result = response.results().get(0);
         assertThat(result.status()).isEqualTo(APPLIED);
@@ -39,12 +39,12 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("보낸 필드만 바꾸고 나머지 필드는 유지한다")
-    void updateOnlySentFields() {
+    @DisplayName("보낸 값으로 모든 필드를 바꾼다")
+    void replaceAllFields() {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
-        push(user, programUpdate(programId, 0, Map.of("name", "Renamed")));
+        push(user, programUpdate(programId, 0, programValues("Renamed")));
         flushAndClear();
 
         Program program = findProgram(programId);
@@ -54,12 +54,12 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("progressStartedAt 만 보내면 그 필드만 바꾸고 name 은 유지한다")
+    @DisplayName("name 을 그대로 보내고 progressStartedAt 만 바꾸면 name 은 유지된다")
     void updateProgressStartedAt() {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
-        push(user, programUpdate(programId, 0, Map.of("progressStartedAt", "2026-12-01T09:00:00Z")));
+        push(user, programUpdate(programId, 0, Map.of("name", "Original", "progressStartedAt", "2026-12-01T09:00:00Z")));
         flushAndClear();
 
         Program program = findProgram(programId);
@@ -74,7 +74,7 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
         UUID programId = givenProgram(user, "Original");
         String name = " " + "a".repeat(50) + " ";
 
-        PushResponse response = push(user, programUpdate(programId, 0, Map.of("name", name)));
+        PushResponse response = push(user, programUpdate(programId, 0, programValues(name)));
         flushAndClear();
 
         assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
@@ -82,12 +82,12 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("ChangeLog 에는 수정 후 버전과 클라이언트가 보낸 필드만 저장된다")
+    @DisplayName("ChangeLog 에는 수정 후 버전과 실제로 바뀐 필드만 저장된다")
     void recordUpdateInChangeLog() {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
-        PushResponse response = push(user, programUpdate(programId, 0, Map.of("name", "Renamed")));
+        PushResponse response = push(user, programUpdate(programId, 0, programValues("Renamed")));
         flushAndClear();
 
         assertThat(loggedChanges(response)).containsExactly(
@@ -100,9 +100,9 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
-        push(user, programUpdate(programId, 0, Map.of("name", "First")));
+        push(user, programUpdate(programId, 0, programValues("First")));
         flushAndClear();
-        PushResponse second = push(user, programUpdate(programId, 1, Map.of("name", "Second")));
+        PushResponse second = push(user, programUpdate(programId, 1, programValues("Second")));
         flushAndClear();
 
         assertThat(second.results().get(0).resources()).containsExactly(new ResourceVersion(PROGRAM, programId, 2));
@@ -116,10 +116,10 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
     void conflictWhenBaseVersionIsStale() {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
-        push(user, programUpdate(programId, 0, Map.of("name", "First")));
+        push(user, programUpdate(programId, 0, programValues("First")));
         flushAndClear();
 
-        PushResponse response = push(user, programUpdate(programId, 0, Map.of("name", "Stale")));
+        PushResponse response = push(user, programUpdate(programId, 0, programValues("Stale")));
         flushAndClear();
 
         PushResult result = response.results().get(0);
@@ -139,7 +139,7 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
         User other = newUser();
         UUID programId = givenProgram(owner, "Owner's");
 
-        assertThatThrownBy(() -> push(other, programUpdate(programId, 0, Map.of("name", "Taken"))))
+        assertThatThrownBy(() -> push(other, programUpdate(programId, 0, programValues("Taken"))))
                 .isInstanceOf(InvalidRequestException.class);
 
         Program program = findProgram(programId);
@@ -153,7 +153,7 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
 
-        PushResponse response = push(user, programUpdate(programId, 0, Map.of("name", 123)));
+        PushResponse response = push(user, programUpdate(programId, 0, Map.of("name", 123, "progressStartedAt", STARTED_AT)));
         flushAndClear();
 
         assertThat(loggedChanges(response)).containsExactly(

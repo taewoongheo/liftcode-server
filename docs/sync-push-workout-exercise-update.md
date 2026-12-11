@@ -1,6 +1,6 @@
 # Sync push: update a workout exercise
 
-**Status.** Describes the update that the tests in `SyncPushWorkoutExerciseUpdateTest` and `SyncPushWorkoutExerciseUpdateValidationTest` cover. An update moves an exercise within its workout, swaps it for another exercise, or links it to a neighbor as a superset.
+**Status.** Describes the update that the tests in `SyncPushWorkoutExerciseUpdateTest` and `SyncPushWorkoutExerciseUpdateValidationTest` cover. An update moves an exercise within its workout or links it to a neighbor as a superset. It cannot swap the exercise for another one (see "Swaps").
 
 ## Request
 
@@ -19,7 +19,7 @@ Updates use the same endpoint and request shape as creates: `POST /sync/{userId}
           "resourceId": "9d4f1b27-3c8e-4a65-b0d2-7e1f3a5c6b84",
           "changeKind": "UPDATE",
           "baseVersion": 0,
-          "values": { "exerciseKey": "dumbbell-bench-press" }
+          "values": { "sortKey": "k0", "supersetWith": "NONE" }
         }
       ]
     }
@@ -33,23 +33,33 @@ Updates use the same endpoint and request shape as creates: `POST /sync/{userId}
 | `resourceId` | The ID of an exercise that exists on the server |
 | `changeKind` | `UPDATE` |
 | `baseVersion` | The exercise's server version that the client last received. The first version is 0. |
-| `values` | Only the fields that changed |
+| `values` | Every field in the table below, changed or not |
 
 ## Values
 
-| Key | Type | Sent when |
+| Key | Type | Meaning |
 |---|---|---|
-| `sortKey` | string | The user moves the exercise within its workout |
-| `exerciseKey` | string | The user swaps the exercise for another one |
-| `supersetWith` | string | The user links or unlinks a superset (see "Supersets") |
+| `sortKey` | string | The exercise's position in its workout. The user moves the exercise by changing it. |
+| `supersetWith` | string | `NEXT`, `PREVIOUS`, or `NONE`. The user links or unlinks a superset by changing it (see "Supersets"). |
 
-A swap keeps the exercise's ID and its sets. The client clears the sets when the new exercise has a different tracking type (`swapWorkoutExercise`); it then sends a delete for each set.
+An update sends every field, as a create does, with the current value of each field it does not change (see "Row-level sync" in `SCHEMA_CHANGES.md`). A missing field is an error, not "unchanged". The server rejects the request with 400 when:
 
-The server rejects the request with 400 when:
+- `values` is missing or leaves out a key, including `{}`.
+- a key is `null`, or `sortKey` is not a canonical fractional index.
+- a key is not in the table above. This includes `workoutId`, since an exercise cannot move to another workout, and `exerciseKey`, since it never changes.
 
-- a key is `null`, `sortKey` is not a canonical fractional index, or `exerciseKey` is blank.
-- `values` is empty (`{}`) or missing.
-- a key is not in the table above. This includes `workoutId`: an exercise cannot move to another workout.
+## Swaps
+
+A swap deletes the exercise and creates another one at the same `sortKey`, in one operation. Deleting the exercise deletes its sets. When the new exercise has the same tracking type, the client keeps the sets (`swapWorkoutExercise`), so it creates a copy of each set under the new exercise in the same operation. The exercise and the copies get new IDs, and the user sees the same sets.
+
+```
+WORKOUT_EXERCISE  DELETE e1 (base 0)                       → its sets s1, s2 are deleted with it
+WORKOUT_EXERCISE  CREATE e2  bench_press_dumbbell, "V0"    → e1's sortKey
+WORKOUT_SET       CREATE s3  under e2, copy of s1
+WORKOUT_SET       CREATE s4  under e2, copy of s2
+```
+
+Because an exercise's key never changes, what a set may hold never changes either, and the server checks a set against its own exercise without looking at other changes (`sync-push-workout-set-create.md`). An edit that another device made to s1 or s2 during the swap is lost.
 
 ## Supersets
 
@@ -73,9 +83,9 @@ Two links that share an exercise conflict on that exercise's version before the 
 2. Reject the request with 400 if `baseVersion` is missing, the values are invalid, the operation changes the same exercise more than once, the exercise does not exist, or it belongs to another user.
 3. If `baseVersion` differs from the exercise's current version, apply nothing and respond with `CONFLICT` and the current version.
 4. Otherwise, if a stored exercise in the workout that the operation does not change has the new `sortKey`, respond with `CONFLICT` and that exercise's version, as for program items.
-5. Check each workout the operation touches, as for creates (`sync-push-workout-exercise-create.md`, step 5). A swap to an exercise the workout already has gets `CONFLICT` on that exercise.
-6. Change the sent fields. The exercise's version increases by 1 only when a value changes. An update to the current values is still `APPLIED` and recorded, with the version unchanged. The workout and the other exercises keep their versions.
-7. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the sent fields as the server stored them.
+5. Check each workout the operation touches, as for creates (`sync-push-workout-exercise-create.md`, step 5).
+6. Replace both fields with the sent values. The exercise's version increases by 1 only when a value changes. An update to the current values is still `APPLIED` and recorded, with the version unchanged and no values. The workout and the other exercises keep their versions.
+7. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the fields whose value changed, as the server stored them. Linking a pair records `supersetWith` alone for each exercise.
 
 ## Response
 
@@ -100,4 +110,5 @@ Pull returns the exercise's state with the new values, in the shape described in
 
 - The client sends a reorder, a swap, or a superset change as a workout update with the whole `exerciseList`, and renumbers every exercise's integer `position`. The server takes one `WORKOUT_EXERCISE` update for each changed exercise.
 - The client stores `supersetWithNext` on the front exercise only, so a link changes one row. It must send `supersetWith` for both exercises.
+- The client swaps an exercise by changing its `exerciseKey`. It must delete the exercise and create the new one, with copies of the sets it keeps (see "Swaps").
 

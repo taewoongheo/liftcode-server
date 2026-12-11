@@ -68,10 +68,8 @@ class ProgramSyncHandler implements SyncHandler {
                     throw new InvalidRequestException(
                             "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
-                UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
-                if (parsedValues.name() != null) {
-                    requireValidProgramName(parsedValues.name());
-                }
+                UpdateValues parsedValues = valuesReader.readAll(pushChange.values(), UpdateValues.class);
+                requireValidProgramName(parsedValues.name());
                 return new Update(pushChange, parsedValues);
             }
             case DELETE -> {
@@ -205,12 +203,10 @@ class ProgramSyncHandler implements SyncHandler {
                         .orElseThrow(() -> new InvalidRequestException(
                                 "Program not found: " + pushChange.resourceId()));
 
-                if (parsedValues.name() != null) {
-                    program.changeName(parsedValues.name());
-                }
-                if (parsedValues.progressStartedAt() != null) {
-                    program.updateProgressStartedAt(parsedValues.progressStartedAt());
-                }
+                UpdateValues storedValues = UpdateValues.of(program);
+                program.changeName(parsedValues.name());
+                program.updateProgressStartedAt(parsedValues.progressStartedAt());
+                // The version is incremented at flush, and unchanged values leave it as it was.
                 programRepository.flush();
 
                 return new SyncChange(
@@ -218,7 +214,7 @@ class ProgramSyncHandler implements SyncHandler {
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         program.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();

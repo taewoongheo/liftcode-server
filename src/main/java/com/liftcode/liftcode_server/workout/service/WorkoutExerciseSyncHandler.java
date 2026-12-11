@@ -1,6 +1,7 @@
 package com.liftcode.liftcode_server.workout.service;
 
 import com.liftcode.liftcode_server.common.util.FractionalIndex;
+import com.liftcode.liftcode_server.exercise.service.ExerciseCatalog;
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
@@ -47,10 +48,12 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.W
  * An exercise's workout may be created in the same operation, so the handler checks the workout when it applies
  * the exercise. {@link SyncService} applies workouts before their exercises.
  * <p>
- * Each workout must keep the rules of {@link ExerciseLineup} and distinct sort keys. Two devices can each follow
- * these rules and break them together, by changing different exercises, so {@link #findConflicts} checks the state
- * that the operation would leave, before anything is applied, and a broken rule is a conflict on the other device's
- * exercises.
+ * An exercise must be in the {@link ExerciseCatalog}, and its exercise key never changes.
+ * <p>
+ * Each workout must keep the rules of {@link ExerciseLineup}, distinct sort keys, and at most
+ * {@link Workout#MAX_EXERCISES} exercises. Two devices can each follow these rules and break them together, by
+ * changing different exercises, so {@link #findConflicts} checks the state that the operation would leave, before
+ * anything is applied, and a broken rule is a conflict on the other device's exercises.
  * <p>
  * Deleting a workout deletes its exercises in the database without a {@code DELETE} for each exercise, and
  * deleting an exercise deletes its sets. {@link SyncService} calls the handler inside its transaction.
@@ -61,6 +64,7 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
 
     private final WorkoutExerciseRepository workoutExerciseRepository;
     private final WorkoutRepository workoutRepository;
+    private final ExerciseCatalog exerciseCatalog;
     private final SyncValuesReader valuesReader;
 
     @Override
@@ -86,13 +90,8 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                     throw new InvalidRequestException(
                             "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
-                UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
-                if (parsedValues.sortKey() != null) {
-                    requireCanonicalSortKey(parsedValues.sortKey());
-                }
-                if (parsedValues.exerciseKey() != null) {
-                    requireExerciseKey(parsedValues.exerciseKey());
-                }
+                UpdateValues parsedValues = valuesReader.readAll(pushChange.values(), UpdateValues.class);
+                requireCanonicalSortKey(parsedValues.sortKey());
                 return new Update(pushChange, parsedValues);
             }
             case DELETE -> {
@@ -111,9 +110,12 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
         }
     }
 
-    private static void requireExerciseKey(String exerciseKey) {
+    private void requireExerciseKey(String exerciseKey) {
         if (exerciseKey.isBlank()) {
             throw new InvalidRequestException("Field 'exerciseKey' must not be blank");
+        }
+        if (exerciseCatalog.findTrackingType(exerciseKey).isEmpty()) {
+            throw new InvalidRequestException("Exercise not in the catalog: " + exerciseKey);
         }
     }
 
@@ -182,6 +184,7 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
         RuleConflicts conflicts = new RuleConflicts(WORKOUT_EXERCISE, changes,
                 storedExercises.stream().collect(Collectors.toMap(WorkoutExercise::getId, WorkoutExercise::getVersion)));
         lineupsAfter(changes, storedExercises, existingExercises).forEach((workoutId, lineup) -> {
+            checkExerciseLimit(conflicts, workoutId, lineup);
             checkEachExerciseOnce(conflicts, workoutId, lineup);
             checkSupersetsLinked(conflicts, workoutId, lineup);
         });
@@ -225,6 +228,14 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
         return conflicts;
     }
 
+    /** Two devices that each add exercises offline can together pass the limit that each of them keeps. */
+    private static void checkExerciseLimit(RuleConflicts conflicts, UUID workoutId, ExerciseLineup lineup) {
+        List<UUID> exerciseIds = lineup.exerciseIds();
+        if (exerciseIds.size() > Workout.MAX_EXERCISES) {
+            conflicts.add("Workout " + workoutId + " has more than " + Workout.MAX_EXERCISES + " exercises", exerciseIds);
+        }
+    }
+
     /** The client adds an exercise to a workout once, but two devices that add it offline would each add it. */
     private static void checkEachExerciseOnce(RuleConflicts conflicts, UUID workoutId, ExerciseLineup lineup) {
         lineup.repeatedExercises().forEach((exerciseKey, exerciseIds) -> conflicts.add(
@@ -260,8 +271,7 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                 }
                 case Update update -> {
                     UpdateValues values = update.parsedValues();
-                    slots.put(exerciseId, slots.get(exerciseId)
-                            .with(values.exerciseKey(), values.sortKey(), values.supersetWith()));
+                    slots.put(exerciseId, slots.get(exerciseId).with(values.sortKey(), values.supersetWith()));
                 }
                 case Deletion deletion -> slots.remove(exerciseId);
                 default -> throw new IllegalArgumentException(
@@ -312,15 +322,9 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                         .orElseThrow(() -> new InvalidRequestException(
                                 "Workout exercise not found: " + pushChange.resourceId()));
 
-                if (parsedValues.sortKey() != null) {
-                    exercise.changeSortKey(parsedValues.sortKey());
-                }
-                if (parsedValues.exerciseKey() != null) {
-                    exercise.changeExerciseKey(parsedValues.exerciseKey());
-                }
-                if (parsedValues.supersetWith() != null) {
-                    exercise.changeSupersetWith(parsedValues.supersetWith());
-                }
+                UpdateValues storedValues = UpdateValues.of(exercise);
+                exercise.changeSortKey(parsedValues.sortKey());
+                exercise.changeSupersetWith(parsedValues.supersetWith());
                 // The version is incremented at flush, and unchanged values leave it as it was.
                 workoutExerciseRepository.flush();
 
@@ -329,7 +333,7 @@ class WorkoutExerciseSyncHandler implements SyncHandler {
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         exercise.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();

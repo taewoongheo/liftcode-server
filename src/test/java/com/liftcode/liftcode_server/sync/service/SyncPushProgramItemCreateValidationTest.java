@@ -1,5 +1,7 @@
 package com.liftcode.liftcode_server.sync.service;
 
+import java.util.List;
+import java.util.ArrayList;
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.user.domain.User;
@@ -109,5 +111,20 @@ class SyncPushProgramItemCreateValidationTest extends SyncPushTestSupport {
 
         assertThatThrownBy(() -> push(user, change))
                 .isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    @DisplayName("한 operation 이 혼자 일을 14개 넘게 추가하면 요청을 거부한다")
+    void rejectItemLimitPassedByOperation() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "ProgramA");
+        List<PushChange> changes = new ArrayList<>();
+        for (char key = 'a'; key < 'a' + 15; key++) {
+            changes.add(programItemCreate(UUID.randomUUID(), programId, key + "0"));
+        }
+
+        assertThatThrownBy(() -> push(user, changes.toArray(PushChange[]::new)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("more than 14 items");
     }
 }

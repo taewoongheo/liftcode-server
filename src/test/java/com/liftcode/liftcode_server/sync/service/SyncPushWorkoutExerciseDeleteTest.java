@@ -5,6 +5,7 @@ import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
 import com.liftcode.liftcode_server.sync.dto.push.PushResult;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
 import com.liftcode.liftcode_server.workout.domain.SetType;
 import com.liftcode.liftcode_server.workout.domain.WorkoutSet;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +27,7 @@ class SyncPushWorkoutExerciseDeleteTest extends SyncPushTestSupport {
     @DisplayName("운동을 지우면 행이 사라지고, 응답과 ChangeLog 에 삭제 버전 1 을 values 없이 담는다")
     void deleteExercise() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
 
         PushResponse response = push(user, workoutExerciseDelete(exerciseId, 0));
         flushAndClear();
@@ -42,8 +43,8 @@ class SyncPushWorkoutExerciseDeleteTest extends SyncPushTestSupport {
     @DisplayName("운동을 지우면 그 세트도 함께 지운다")
     void deleteSetsWithExercise() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
-        WorkoutSet set = new WorkoutSet(UUID.randomUUID(), findWorkoutExercise(exerciseId), SetType.WORKING, "V0");
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
+        WorkoutSet set = new WorkoutSet(UUID.randomUUID(), findWorkoutExercise(exerciseId), null, "V0", SetType.WORKING, new WorkoutSet.Targets(8, 10, null, null));
         em.persist(set);
         flushAndClear();
 
@@ -58,8 +59,8 @@ class SyncPushWorkoutExerciseDeleteTest extends SyncPushTestSupport {
     void keepWorkoutAndOtherExercises() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID deleted = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
-        UUID kept = givenWorkoutExercise(user, workoutId, "barbell-squat", "k0");
+        UUID deleted = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
+        UUID kept = givenWorkoutExercise(user, workoutId, "front_squat_barbell", "k0");
 
         push(user, workoutExerciseDelete(deleted, 0));
         flushAndClear();
@@ -73,7 +74,7 @@ class SyncPushWorkoutExerciseDeleteTest extends SyncPushTestSupport {
     void deleteExercisesWithWorkout() {
         User user = newUser();
         UUID workoutId = givenWorkout(user, "Push");
-        UUID exerciseId = givenWorkoutExercise(user, workoutId, "bench-press", "V0");
+        UUID exerciseId = givenWorkoutExercise(user, workoutId, "barbell_bench_press", "V0");
 
         PushResponse response = push(user, workoutDelete(workoutId, 0));
         flushAndClear();
@@ -86,8 +87,8 @@ class SyncPushWorkoutExerciseDeleteTest extends SyncPushTestSupport {
     @DisplayName("baseVersion 이 현재 버전과 다르면 CONFLICT 로 응답하고 운동을 지우지 않는다")
     void conflictWhenBaseVersionIsStale() {
         User user = newUser();
-        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "bench-press", "V0");
-        push(user, workoutExerciseUpdate(exerciseId, 0, Map.of("sortKey", "k0")));
+        UUID exerciseId = givenWorkoutExercise(user, givenWorkout(user, "Push"), "barbell_bench_press", "V0");
+        push(user, workoutExerciseUpdate(exerciseId, 0, workoutExerciseUpdateValues("k0", SupersetPartner.NONE)));
         flushAndClear();
 
         PushResponse response = push(user, workoutExerciseDelete(exerciseId, 0));

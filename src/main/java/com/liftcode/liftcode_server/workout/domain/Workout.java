@@ -26,6 +26,8 @@ public class Workout extends VersionedEntity {
 
     /** The longest name allowed, counted in characters after removing surrounding spaces. */
     public static final int MAX_NAME_LENGTH = 40;
+    /** The exercises a workout has at most, as the app's editor allows. */
+    public static final int MAX_EXERCISES = 20;
 
     @Id
     private UUID id;

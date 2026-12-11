@@ -2,7 +2,7 @@ package com.liftcode.liftcode_server.workout.service;
 
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
-import jakarta.annotation.Nullable;
+import com.liftcode.liftcode_server.workout.domain.Workout;
 
 import java.util.UUID;
 
@@ -19,8 +19,13 @@ sealed interface WorkoutChange extends ParsedChange {
 
     record Update(PushChange pushChange, UpdateValues parsedValues) implements WorkoutChange {}
 
-    /** A workout cannot move to another program item, so an update has no {@code programItemId}. */
-    record UpdateValues(@Nullable String name) {}
+    /** An update sends every field but {@code programItemId}, since a workout cannot move to another program item. */
+    record UpdateValues(String name) {
+
+        static UpdateValues of(Workout workout) {
+            return new UpdateValues(workout.getName());
+        }
+    }
 
     record Deletion(PushChange pushChange) implements WorkoutChange {}
 }
