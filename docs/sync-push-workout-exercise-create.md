@@ -37,7 +37,7 @@ Workout exercises use the same endpoint and request shape as program items: `POS
 | Key | Type | Meaning |
 |---|---|---|
 | `workoutId` | UUID | The exercise's workout. It exists on the server or is created in the same operation. |
-| `exerciseKey` | string | The exercise, such as `barbell_bench_press`. It must be in the server's copy of the app's exercise catalog (`exercise-catalog.json`), and it never changes. |
+| `exerciseKey` | string | The exercise, such as `barbell_bench_press`. It must be in the server's copy of the app's exercise catalog (`exercise-catalog.json`). A swap changes it (`sync-push-workout-exercise-update.md`). |
 | `sortKey` | string | The exercise's position in the workout, as a fractional index. Exercises sort in ascending key order. |
 | `supersetWith` | string | `NEXT` or `PREVIOUS` when the exercise forms a superset with that neighbor, otherwise `NONE`. See "Supersets" in `sync-push-workout-exercise-update.md`. |
 

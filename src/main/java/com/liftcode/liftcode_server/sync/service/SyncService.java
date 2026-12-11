@@ -42,7 +42,9 @@ import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.CONFLICT;
 
 /**
  * Pushes a device's changes to the server and pulls the changes that devices pushed. Each resource type has a
- * {@link SyncHandler} that checks and applies its changes, and this service runs them in one transaction.
+ * {@link SyncHandler} that checks the versions of its changes and applies them. Rules that span several resources,
+ * such as those of one workout, are checked by a {@link SyncRules}, which sees all the changes of an operation. This
+ * service runs them in one transaction.
  */
 @Slf4j
 @Service
@@ -54,18 +56,21 @@ public class SyncService {
     private final UserRepository userRepository;
     private final EntityManager entityManager;
     private final Map<SyncResourceType, SyncHandler> handlers;
+    private final List<SyncRules> rules;
 
     SyncService(SyncChangeLogRepository syncChangeLogRepository,
                        SyncDeviceStateRepository syncDeviceStateRepository,
                        UserRepository userRepository,
                        EntityManager entityManager,
-                       List<SyncHandler> handlers) {
+                       List<SyncHandler> handlers,
+                       List<SyncRules> rules) {
         this.syncChangeLogRepository = syncChangeLogRepository;
         this.syncDeviceStateRepository = syncDeviceStateRepository;
         this.userRepository = userRepository;
         this.entityManager = entityManager;
         this.handlers = handlers.stream()
                 .collect(Collectors.toMap(SyncHandler::resourceType, Function.identity()));
+        this.rules = List.copyOf(rules);
     }
 
     /**
@@ -254,9 +259,10 @@ public class SyncService {
         return changes;
     }
 
-    private record ResourceKey(SyncResourceType resourceType, UUID resourceId) {}
-
-    /** Groups the changes by resource type, so each handler checks its changes with one lookup. */
+    /**
+     * Returns the conflicts of an operation: first the stale base versions, which each handler finds among its
+     * changes with one lookup, then the rules that the operation would break together with stored resources.
+     */
     private List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
         Map<SyncResourceType, List<ParsedChange>> changesByType = changes.stream()
                 .collect(Collectors.groupingBy(
@@ -264,6 +270,10 @@ public class SyncService {
 
         List<ResourceVersion> conflicts = new ArrayList<>();
         changesByType.forEach((type, group) -> conflicts.addAll(handlers.get(type).findConflicts(user, group)));
+        if (!conflicts.isEmpty()) {
+            return conflicts;
+        }
+        rules.forEach(rule -> conflicts.addAll(rule.findConflicts(user, changes)));
         return conflicts;
     }
 

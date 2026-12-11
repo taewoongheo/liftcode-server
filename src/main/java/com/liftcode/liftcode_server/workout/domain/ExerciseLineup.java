@@ -27,11 +27,6 @@ public final class ExerciseLineup {
             return new Slot(exercise.getId(), exercise.getExerciseKey(), exercise.getSortKey(),
                     exercise.getSupersetWith());
         }
-
-        /** Returns this slot with the values an update sends. */
-        public Slot with(String sortKey, SupersetPartner supersetWith) {
-            return new Slot(exerciseId, exerciseKey, sortKey, supersetWith);
-        }
     }
 
     private final List<Slot> slots;

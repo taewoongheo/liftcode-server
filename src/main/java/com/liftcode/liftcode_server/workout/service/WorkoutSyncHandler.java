@@ -25,10 +25,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -45,7 +43,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.W
  * A workout belongs to one program item, which may be created in the same operation, so the handler checks
  * the item when it applies the workout. {@link SyncService} applies program items before workouts, so the item
  * is saved by then. A missing item or another user's item fails the push with 400. An item that already has
- * another device's workout is a conflict, found in {@link #findConflicts} before anything is applied.
+ * another device's workout is a conflict, found by {@link WorkoutSyncRules} before anything is applied.
  * <p>
  * Deleting a program deletes its items' workouts in the database without a {@code DELETE} for each workout.
  * A client deletes a workout on its own only when it removes the workout from one item, which keeps the item.
@@ -146,31 +144,7 @@ class WorkoutSyncHandler implements SyncHandler {
                 conflicts.add(new ResourceVersion(WORKOUT, existing.getId(), existing.getVersion()));
             }
         }
-        if (!conflicts.isEmpty()) {
-            return conflicts;
-        }
-        return findItemsWithWorkout(user, changes);
-    }
-
-    /**
-     * Two devices can turn the same rest day into a workout day while offline, so a create for an item that has a
-     * stored workout is a conflict on that workout. A workout that the operation deletes does not count.
-     */
-    private List<ResourceVersion> findItemsWithWorkout(User user, List<ParsedChange> changes) {
-        Set<UUID> changedIds = changes.stream().map(change -> change.pushChange().resourceId()).collect(Collectors.toSet());
-        Set<UUID> itemIds = new LinkedHashSet<>();
-        for (ParsedChange change : changes) {
-            if (change instanceof Creation creation) {
-                itemIds.add(creation.parsedValues().programItemId());
-            }
-        }
-        if (itemIds.isEmpty()) {
-            return List.of();
-        }
-        return workoutRepository.findAllForItems(user, itemIds).stream()
-                .filter(workout -> !changedIds.contains(workout.getId()))
-                .map(workout -> new ResourceVersion(WORKOUT, workout.getId(), workout.getVersion()))
-                .toList();
+        return conflicts;
     }
 
     @Override

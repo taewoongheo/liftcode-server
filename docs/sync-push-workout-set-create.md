@@ -63,7 +63,11 @@ A set must fit what its exercise measures, as the client's plan editor requires 
 
 `squat_bodyweight` may leave both reps targets null. The client allows this in one training mode, which the server does not store, so the server allows it in every mode.
 
-An exercise's key never changes (a swap creates a new exercise), so only the set's own values can break this. A set that does not fit is rejected with 400.
+A swap changes an exercise's key (`sync-push-workout-exercise-update.md`), so a set can stop fitting because of another device's swap. The server checks each set against its exercise as the operation would leave them. A set and an exercise that the operation does not change already fit, since both were checked when they were stored. When a set does not fit:
+
+- if the operation adds or changes the set but not the exercise, another device may have swapped the exercise, so the response is `CONFLICT` on the exercise.
+- if the operation swaps the exercise but leaves the set, another device may have added the set, so the response is `CONFLICT` on the set.
+- if the operation changes both, it contradicts itself, and the request is rejected with 400.
 
 ### Drop and myo set groups
 
@@ -87,9 +91,9 @@ An exercise has at most 20 sets. Two devices can pass the limit together, and th
 2. Reject the request with 400 if `baseVersion` is not null, a key is missing or unknown, a key that cannot be null is null, `sortKey` is not canonical, a target is out of range, `targetRepsMin` is above `targetRepsMax`, or `parentWorkoutSetId` is the set's own ID.
 3. If a set with the same ID exists and belongs to the user, respond with `CONFLICT` and its current version. If it belongs to another user, reject the request with 400.
 4. If a stored set in the exercise that the operation does not change already has the `sortKey`, respond with `CONFLICT` and that set's version.
-5. Check each exercise the operation touches, as the operation would leave it: at most 20 sets, and every group as described above (`ExerciseSetList`). If a rule is broken, respond with `CONFLICT` and the other device's sets involved. If only sets the operation changes are involved, the operation contradicts itself, and the request is rejected with 400. A parent in another exercise, or one that does not exist, breaks a group.
+5. Check each exercise the operation touches, as the operation would leave it: at most 20 sets, every group as described above (`ExerciseSetList`), and every set fits the exercise (see "What a set may hold"). If a rule is broken, respond with `CONFLICT` and the other device's sets involved. If only sets the operation changes are involved, the operation contradicts itself, and the request is rejected with 400. A parent in another exercise, or one that does not exist, breaks a group.
 6. Apply the operation's changes with each parent before its children. Exercises are applied before their sets, and the sets in the order the client sent them, so send the first set of a group before the sets that point to it. A set sent before its parent is rejected with 400.
-7. When applying the set, reject the request with 400 if the exercise does not exist, including one that another device deleted, or belongs to another user, or if the set does not fit the exercise (see "What a set may hold").
+7. When applying the set, reject the request with 400 if the exercise does not exist, including one that another device deleted, or belongs to another user.
 8. Save the set at version 0 and record the change in `sync_change_log` with every value as the server stored it, null values included.
 
 A conflict in steps 3 to 5 applies nothing of the operation, and a 400 fails the whole push, as for exercises.

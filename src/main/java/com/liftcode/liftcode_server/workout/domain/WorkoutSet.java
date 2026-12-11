@@ -26,7 +26,7 @@ import static jakarta.persistence.FetchType.LAZY;
  * <p>
  * A drop set or a myo set is a group: the first set of the group has no parent, and the sets after it point to it
  * with {@code parentWorkoutSet}. The group's rules span several sets, so {@link ExerciseSetList} checks them. What a
- * set may hold depends on what its exercise measures, which {@link #misfitFor} checks.
+ * set may hold depends on what its exercise measures, which {@link #misfit} checks.
  */
 @Entity
 @Table(name = "workout_sets",
@@ -80,17 +80,20 @@ public class WorkoutSet extends OrderedItem {
     }
 
     /**
-     * Returns why the set does not fit an exercise that measures the tracking type, or null when it fits. The app's
-     * plan editor keeps the same rules: each tracking type allows some set types, and an exercise that counts reps
-     * needs a reps range.
+     * Returns why a set with the set type and targets does not fit an exercise that measures the tracking type, or
+     * null when it fits. The app's plan editor keeps the same rules: each tracking type allows some set types, and an
+     * exercise that counts reps needs a reps range. It takes values rather than a set, so a set can be checked as an
+     * operation would leave it.
      */
-    public @Nullable String misfitFor(@NonNull TrackingType trackingType, boolean repsTargetOptional) {
+    public static @Nullable String misfit(@NonNull SetType setType, @NonNull Targets targets,
+                                          @NonNull TrackingType trackingType, boolean repsTargetOptional) {
         if (!ALLOWED_SET_TYPES.get(trackingType).contains(setType)) {
             return "Set type " + setType + " is not allowed for " + trackingType;
         }
         boolean countsReps = trackingType == TrackingType.REPS || trackingType == TrackingType.WEIGHT_REPS;
-        boolean noReps = targetRepsMin == null && targetRepsMax == null;
-        if (countsReps && !(repsTargetOptional && noReps) && !(isRepsTarget(targetRepsMin) && isRepsTarget(targetRepsMax))) {
+        boolean noReps = targets.repsMin() == null && targets.repsMax() == null;
+        if (countsReps && !(repsTargetOptional && noReps)
+                && !(isRepsTarget(targets.repsMin()) && isRepsTarget(targets.repsMax()))) {
             return "A set of an exercise that counts reps needs targetRepsMin and targetRepsMax from 1 to " + MAX_REPS;
         }
         return null;

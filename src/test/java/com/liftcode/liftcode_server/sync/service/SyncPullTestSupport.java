@@ -20,7 +20,7 @@ import java.util.UUID;
  * Shared helpers for {@link SyncService#pull} tests. The change log is built with pushes,
  * and each push and pull starts from a cleared persistence context, as separate requests would.
  */
-abstract class SyncPullTestSupport extends SyncPushTestSupport {
+public abstract class SyncPullTestSupport extends SyncPushTestSupport {
 
     @Autowired
     protected SyncDeviceStateRepository syncDeviceStateRepository;

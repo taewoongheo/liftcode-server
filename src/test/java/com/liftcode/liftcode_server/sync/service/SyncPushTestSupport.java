@@ -48,7 +48,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.W
  */
 @SpringBootTest
 @Transactional
-abstract class SyncPushTestSupport {
+public abstract class SyncPushTestSupport {
 
     protected static final String STARTED_AT = "2026-11-26T09:00:00Z";
 
@@ -238,8 +238,9 @@ abstract class SyncPushTestSupport {
     }
 
     /** Returns every field of an exercise update. */
-    protected static Map<String, Object> workoutExerciseUpdateValues(String sortKey, SupersetPartner supersetWith) {
-        return Map.of("sortKey", sortKey, "supersetWith", supersetWith.name());
+    protected static Map<String, Object> workoutExerciseUpdateValues(String exerciseKey, String sortKey,
+                                                                     SupersetPartner supersetWith) {
+        return Map.of("exerciseKey", exerciseKey, "sortKey", sortKey, "supersetWith", supersetWith.name());
     }
 
     protected static Map<String, Object> workoutExerciseValues(

@@ -48,8 +48,8 @@ Taking a set out of a group makes it a set without a parent. A `DROP` or `MYO` s
 1. If the operation ID was already applied, return the stored result.
 2. Reject the request with 400 if `baseVersion` is missing, the values are invalid, the set does not exist, or it belongs to another user.
 3. If `baseVersion` differs from the set's current version, apply nothing and respond with `CONFLICT` and the current version.
-4. Otherwise, check the `sortKey`, the limit, and the groups as for creates (`sync-push-workout-set-create.md`, steps 4 and 5).
-5. Replace the set's values. When applying, reject the request with 400 if the set does not fit its exercise, or if its new parent does not exist yet. The version increases by 1 only when a value changes.
+4. Otherwise, check the `sortKey`, the limit, the groups, and that the set fits its exercise, as for creates (`sync-push-workout-set-create.md`, steps 4 and 5).
+5. Replace the set's values. When applying, reject the request with 400 if its new parent does not exist yet. The version increases by 1 only when a value changes.
 6. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the fields whose value changed. A cleared field is recorded as null:
 
    ```json

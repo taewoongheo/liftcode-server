@@ -20,13 +20,13 @@ sealed interface WorkoutExerciseChange extends ParsedChange {
     record Update(PushChange pushChange, UpdateValues parsedValues) implements WorkoutExerciseChange {}
 
     /**
-     * An update sends every field but {@code workoutId} and {@code exerciseKey}, since an exercise cannot move to
-     * another workout or become another exercise. A client swaps an exercise by deleting it and creating another one.
+     * An update sends every field but {@code workoutId}, since an exercise cannot move to another workout. A changed
+     * {@code exerciseKey} swaps the exercise for another one and keeps its sets.
      */
-    record UpdateValues(String sortKey, SupersetPartner supersetWith) {
+    record UpdateValues(String exerciseKey, String sortKey, SupersetPartner supersetWith) {
 
         static UpdateValues of(WorkoutExercise exercise) {
-            return new UpdateValues(exercise.getSortKey(), exercise.getSupersetWith());
+            return new UpdateValues(exercise.getExerciseKey(), exercise.getSortKey(), exercise.getSupersetWith());
         }
     }
 
