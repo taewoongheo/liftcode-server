@@ -64,6 +64,7 @@ Reset a customization by deleting its scheme. Resolve an exercise override first
 ## Goals, body measurements and exercise notes
 
 - Use the existing deterministic exercise-note sync UUID as the primary key of `exercise_notes`. The pair `(user_id, exercise_key)` stays unique. Clearing a note keeps its ID and stores null.
+- Sync a note as `EXERCISE_NOTE` with a `CREATE` of `{ "exerciseKey", "note" }` and an `UPDATE` of `{ "note" }`, instead of the `exerciseNotes` map that `settingsChanges` sends. Clear a note with null, never an empty string. A note has no `DELETE`. Keep deriving its ID from the string `exercise_notes`; the server checks the ID against that digest (`docs/sync-push-exercise-note.md`).
 - Keep the user's local `measured_on` date when syncing a body measurement. The server manages its audit timestamps separately from the time of measurement.
 - Send the user's selected distance unit explicitly. The server defaults to `KM` and a fresh client database defaults to `mi`.
 

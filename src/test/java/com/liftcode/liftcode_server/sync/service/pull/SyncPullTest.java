@@ -1,5 +1,7 @@
 package com.liftcode.liftcode_server.sync.service.pull;
 
+import com.liftcode.liftcode_server.exercise.domain.ExerciseNote;
+import com.liftcode.liftcode_server.exercise.dto.ExerciseNoteState;
 import com.liftcode.liftcode_server.program.dto.ProgramItemState;
 import com.liftcode.liftcode_server.program.dto.ProgramState;
 import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
@@ -26,6 +28,7 @@ import java.util.UUID;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.EXERCISE_NOTE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
@@ -330,4 +333,19 @@ class SyncPullTest extends SyncPullTestSupport {
 
         assertThat(findDeviceState(user, deviceId).getLastPulledSequence()).isEqualTo(created);
     }
+
+    @Test
+    @DisplayName("비운 운동 노트는 null 인 note 와 exerciseKey 를 담아 돌려준다")
+    void returnClearedExerciseNoteState() {
+        User user = newUser();
+        UUID noteId = ExerciseNote.syncId(user.getId(), "plank");
+        pushed(user, exerciseNoteCreate(noteId, "plank", "Brace the core"));
+        pushed(user, exerciseNoteUpdate(noteId, 0, null));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).containsExactly(
+                PullResource.existing(EXERCISE_NOTE, noteId, 1, new ExerciseNoteState("plank", null)));
+    }
 }
+

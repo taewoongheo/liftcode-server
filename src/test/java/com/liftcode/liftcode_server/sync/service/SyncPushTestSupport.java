@@ -1,5 +1,7 @@
 package com.liftcode.liftcode_server.sync.service;
 
+import com.liftcode.liftcode_server.exercise.domain.ExerciseNote;
+import com.liftcode.liftcode_server.exercise.repository.ExerciseNoteRepository;
 import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.program.domain.ProgramItem;
 import com.liftcode.liftcode_server.program.repository.ProgramItemRepository;
@@ -36,6 +38,7 @@ import java.util.UUID;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.EXERCISE_NOTE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
@@ -69,6 +72,9 @@ public abstract class SyncPushTestSupport {
 
     @Autowired
     protected WorkoutSetRepository workoutSetRepository;
+
+    @Autowired
+    protected ExerciseNoteRepository exerciseNoteRepository;
 
     @Autowired
     protected SyncChangeLogRepository syncChangeLogRepository;
@@ -148,6 +154,17 @@ public abstract class SyncPushTestSupport {
         push(user, workoutSetCreate(setId, workoutSetValues(exerciseId, parentId, sortKey, setType, 8, 10)));
         flushAndClear();
         return setId;
+    }
+
+    /**
+     * Creates the user's note on the exercise at version 0, with the ID the client derives, and clears the
+     * persistence context.
+     */
+    protected UUID givenExerciseNote(User user, String exerciseKey, @Nullable String note) {
+        UUID noteId = ExerciseNote.syncId(user.getId(), exerciseKey);
+        push(user, exerciseNoteCreate(noteId, exerciseKey, note));
+        flushAndClear();
+        return noteId;
     }
 
     // ---- Requests ----
@@ -288,12 +305,29 @@ public abstract class SyncPushTestSupport {
         return values;
     }
 
+    protected static PushChange exerciseNoteCreate(UUID noteId, String exerciseKey, @Nullable String note) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("exerciseKey", exerciseKey);
+        values.put("note", note);
+        return new PushChange(EXERCISE_NOTE, noteId, CREATE, null, values);
+    }
+
+    protected static PushChange exerciseNoteUpdate(UUID noteId, int baseVersion, @Nullable String note) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("note", note);
+        return new PushChange(EXERCISE_NOTE, noteId, UPDATE, baseVersion, values);
+    }
+
     // ---- Reads ----
 
     /** Writes pending changes and clears the persistence context, as if the next push were a separate request. */
     protected void flushAndClear() {
         em.flush();
         em.clear();
+    }
+
+    protected ExerciseNote findExerciseNote(UUID noteId) {
+        return exerciseNoteRepository.findById(noteId).orElseThrow();
     }
 
     protected Program findProgram(UUID programId) {
