@@ -238,7 +238,7 @@ class GymEquipmentWeightSettingSyncHandler implements SyncHandler {
                 values.barWeight(),
                 values.ranges().stream()
                         .map(range -> new GymEquipmentWeightSettingState.Range(
-                                range.position(), range.minWeight(), range.maxWeight(), range.increment()))
+                                range.position().intValue(), range.minWeight(), range.maxWeight(), range.increment()))
                         .toList(),
                 values.plateDenominations());
     }

@@ -80,8 +80,18 @@ class SyncPushGymEquipmentWeightSettingValidationTest extends SyncPushTestSuppor
     @DisplayName("구간 위치가 겹치거나 음수면 거부한다")
     void rejectInvalidPositions() {
         assertRejected("dumbbells", rangeValues(List.of(range(0, 2.0, 10.0, 1.0), range(0, 12.0, 20.0, 2.0))),
-                "distinct positions");
-        assertRejected("dumbbells", rangeValues(List.of(range(-1, 2.0, 10.0, 1.0))), "distinct positions");
+                "distinct integer positions");
+        assertRejected("dumbbells", rangeValues(List.of(range(-1, 2.0, 10.0, 1.0))), "distinct integer positions");
+    }
+
+    @Test
+    @DisplayName("구간 위치가 소수면 잘라 저장하지 않고 거부한다")
+    void rejectFractionalPosition() {
+        Map<String, Object> fractional = new HashMap<>(range(0, 2.0, 10.0, 1.0));
+        fractional.put("position", 1.5);
+
+        assertRejected("dumbbells", rangeValues(List.of(range(0, 12.0, 20.0, 2.0), fractional)),
+                "distinct integer positions");
     }
 
     @Test

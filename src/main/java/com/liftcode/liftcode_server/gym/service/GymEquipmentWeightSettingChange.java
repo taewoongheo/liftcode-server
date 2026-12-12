@@ -67,9 +67,10 @@ sealed interface GymEquipmentWeightSettingChange extends ParsedChange {
                     setting.getBarWeight(), ranges, setting.getPlateDenominations().stream().sorted().toList());
         }
 
+        /** Called after {@link WeightSettingRules#checkValues}, which makes every position an integer. */
         Map<Integer, WeightRange> rangesByPosition() {
             Map<Integer, WeightRange> byPosition = new TreeMap<>();
-            ranges.forEach(range -> byPosition.put(range.position(),
+            ranges.forEach(range -> byPosition.put(range.position().intValue(),
                     new WeightRange(range.minWeight(), range.maxWeight(), range.increment())));
             return byPosition;
         }
@@ -78,8 +79,10 @@ sealed interface GymEquipmentWeightSettingChange extends ParsedChange {
     /**
      * A range of selectable weights at its stored position. The fields are boxed so that a missing one is caught,
      * rather than read as 0.
+     * The position is a {@link Number} so that a fraction stays a {@code Double} and is rejected, rather than truncated
+     * to an {@code Integer} by the mapper.
      */
-    record Range(Integer position, Double minWeight, Double maxWeight, Double increment) {}
+    record Range(Number position, Double minWeight, Double maxWeight, Double increment) {}
 
     record Deletion(PushChange pushChange) implements GymEquipmentWeightSettingChange {}
 }

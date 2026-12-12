@@ -88,9 +88,9 @@ final class WeightSettingRules {
                     || range.increment() == null) {
                 throw new InvalidRequestException("Missing or invalid value for field 'ranges'");
             }
-            if (range.position() < 0 || !positions.add(range.position())) {
+            if (!(range.position() instanceof Integer position) || position < 0 || !positions.add(position)) {
                 throw new InvalidRequestException(
-                        "Field 'ranges' must have distinct positions of 0 or more: " + range.position());
+                        "Field 'ranges' must have distinct integer positions of 0 or more: " + range.position());
             }
             double min = kilograms(range.minWeight(), unit);
             double max = kilograms(range.maxWeight(), unit);
@@ -104,7 +104,7 @@ final class WeightSettingRules {
         if (options > MAX_WEIGHT_OPTIONS) {
             throw new InvalidRequestException("Field 'ranges' offers more than %d weights".formatted(MAX_WEIGHT_OPTIONS));
         }
-        return ranges.stream().sorted(Comparator.comparing(Range::position)).toList();
+        return ranges.stream().sorted(Comparator.comparingInt(range -> range.position().intValue())).toList();
     }
 
     private static List<Double> checkPlates(List<Double> plates, WeightUnit unit) {
