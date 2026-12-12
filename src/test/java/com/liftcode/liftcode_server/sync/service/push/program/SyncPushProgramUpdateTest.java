@@ -69,7 +69,7 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("앞뒤 공백을 빼고 50자인 이름은 그대로 반영된다")
+    @DisplayName("앞뒤 공백을 빼고 50자인 이름은 앞뒤 공백 없이 저장한다")
     void acceptNameOfMaxLengthWithSurroundingSpaces() {
         User user = newUser();
         UUID programId = givenProgram(user, "Original");
@@ -79,7 +79,7 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
         flushAndClear();
 
         assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
-        assertThat(findProgram(programId).getName()).isEqualTo(name);
+        assertThat(findProgram(programId).getName()).isEqualTo("a".repeat(50));
     }
 
     @Test

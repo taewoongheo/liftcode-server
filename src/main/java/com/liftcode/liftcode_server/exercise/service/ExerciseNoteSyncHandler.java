@@ -20,6 +20,7 @@ import com.liftcode.liftcode_server.user.domain.User;
 import jakarta.annotation.Nullable;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -88,7 +89,7 @@ class ExerciseNoteSyncHandler implements SyncHandler {
         if (note == null) {
             return;
         }
-        String trimmed = note.replaceAll("^ +| +$", "");
+        String trimmed = StringUtils.trimTrailingCharacter(StringUtils.trimLeadingCharacter(note, ' '), ' ');
         int length = trimmed.codePointCount(0, trimmed.length());
         if (length < 1 || length > ExerciseNote.MAX_NOTE_LENGTH) {
             throw new InvalidRequestException(

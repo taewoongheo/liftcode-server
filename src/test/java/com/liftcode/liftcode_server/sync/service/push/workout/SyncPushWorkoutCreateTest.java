@@ -87,7 +87,7 @@ class SyncPushWorkoutCreateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("이름은 앞뒤 공백을 빼고 40자까지 받는다")
+    @DisplayName("이름은 앞뒤 공백을 빼고 40자까지 받고, 앞뒤 공백 없이 저장한다")
     void acceptNameOfMaxLength() {
         User user = newUser();
         UUID itemId = givenProgramItem(user, givenProgram(user, "ProgramA"), "V0");
@@ -98,7 +98,22 @@ class SyncPushWorkoutCreateTest extends SyncPushTestSupport {
         flushAndClear();
 
         assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
-        assertThat(findWorkout(workoutId).getName()).isEqualTo(name);
+        assertThat(findWorkout(workoutId).getName()).isEqualTo("가".repeat(Workout.MAX_NAME_LENGTH));
+    }
+
+    @Test
+    @DisplayName("이름 앞뒤의 공백이 컬럼 길이보다 많아도 앞뒤 공백을 뺀 이름을 저장하고 기록한다")
+    void storeNameWithoutLongSurroundingSpaces() {
+        User user = newUser();
+        UUID itemId = givenProgramItem(user, givenProgram(user, "ProgramA"), "V0");
+        UUID workoutId = UUID.randomUUID();
+
+        PushResponse response = push(user, workoutCreate(workoutId, itemId, " ".repeat(300) + "Push" + " ".repeat(300)));
+        flushAndClear();
+
+        assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
+        assertThat(findWorkout(workoutId).getName()).isEqualTo("Push");
+        assertThat(loggedChanges(response).get(0).values()).containsEntry("name", "Push");
     }
 
     @Test
@@ -138,5 +153,23 @@ class SyncPushWorkoutCreateTest extends SyncPushTestSupport {
         assertThat(result.status()).isEqualTo(CONFLICT);
         assertThat(result.resources()).containsExactly(new ResourceVersion(WORKOUT, existing, 0));
         assertThat(workoutRepository.existsById(workoutId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("아이템의 Workout 을 지우고 같은 operation 에서 새 Workout 을 만들면 반영한다")
+    void replaceWorkoutOfItem() {
+        User user = newUser();
+        UUID itemId = givenProgramItem(user, givenProgram(user, "ProgramA"), "V0");
+        UUID existing = givenWorkout(user, itemId, "Push");
+        UUID workoutId = UUID.randomUUID();
+
+        PushResult result = push(user,
+                workoutDelete(existing, 0),
+                workoutCreate(workoutId, itemId, "Pull")).results().get(0);
+        flushAndClear();
+
+        assertThat(result.status()).isEqualTo(APPLIED);
+        assertThat(workoutRepository.existsById(existing)).isFalse();
+        assertThat(findWorkout(workoutId).getName()).isEqualTo("Pull");
     }
 }

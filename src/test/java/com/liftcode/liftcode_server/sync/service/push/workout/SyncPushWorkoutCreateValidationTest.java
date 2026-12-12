@@ -5,7 +5,6 @@ import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.service.SyncPushTestSupport;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.workout.domain.Workout;
-import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -65,7 +64,7 @@ class SyncPushWorkoutCreateValidationTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("한 operation 에서 같은 아이템에 Workout 을 두 개 만들면 DB 유니크 제약이 push 를 거부한다")
+    @DisplayName("한 operation 에서 같은 아이템에 Workout 을 두 개 만들면 요청을 거부한다")
     void rejectTwoWorkoutsForItemInOperation() {
         User user = newUser();
         UUID programId = UUID.randomUUID();
@@ -78,7 +77,22 @@ class SyncPushWorkoutCreateValidationTest extends SyncPushTestSupport {
                 programItemCreate(itemId, programId, "V0"),
                 workoutCreate(first, itemId, "Push"),
                 workoutCreate(second, itemId, "Pull")))
-                .isInstanceOf(ConstraintViolationException.class);
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("has more than one workout");
+    }
+
+    @Test
+    @DisplayName("아이템의 Workout 이름을 바꾸면서 같은 operation 에서 그 아이템에 Workout 을 또 만들면 요청을 거부한다")
+    void rejectWorkoutForItemWhoseWorkoutOperationRenames() {
+        User user = newUser();
+        UUID itemId = givenProgramItem(user, givenProgram(user, "ProgramA"), "V0");
+        UUID existing = givenWorkout(user, itemId, "Push");
+
+        assertThatThrownBy(() -> push(user,
+                workoutUpdate(existing, 0, Map.of("name", "Upper")),
+                workoutCreate(UUID.randomUUID(), itemId, "Pull")))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("has more than one workout");
     }
 
     @ParameterizedTest

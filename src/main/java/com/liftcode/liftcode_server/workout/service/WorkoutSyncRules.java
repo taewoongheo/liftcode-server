@@ -124,27 +124,41 @@ class WorkoutSyncRules implements SyncRules {
     }
 
     /**
-     * Two devices can turn the same rest day into a workout day while offline, so a create for an item that has a
-     * stored workout is a conflict on that workout. A workout that the operation deletes does not count.
+     * A program item has at most one workout. Two devices can turn the same rest day into a workout day while offline,
+     * so a create for an item that keeps a stored workout the operation does not change is a conflict on that workout.
+     * An operation that gives an item two workouts by itself, such as renaming the item's workout and creating another
+     * for the item, is rejected. A workout that the operation deletes no longer counts.
      */
     private List<ResourceVersion> findItemsWithWorkout(User user, List<ParsedChange> changes) {
         List<WorkoutChange> workoutChanges = changesOf(changes, WorkoutChange.class);
-        Set<UUID> changedIds = workoutChanges.stream()
-                .map(change -> change.pushChange().resourceId())
-                .collect(Collectors.toSet());
-        Set<UUID> itemIds = new LinkedHashSet<>();
+        Map<UUID, List<UUID>> workoutsByItem = new LinkedHashMap<>();
         for (WorkoutChange change : workoutChanges) {
             if (change instanceof WorkoutChange.Creation creation) {
-                itemIds.add(creation.parsedValues().programItemId());
+                workoutsByItem.computeIfAbsent(creation.parsedValues().programItemId(), itemId -> new ArrayList<>())
+                        .add(creation.pushChange().resourceId());
             }
         }
-        if (itemIds.isEmpty()) {
+        if (workoutsByItem.isEmpty()) {
             return List.of();
         }
-        return workoutRepository.findAllForItems(user, itemIds).stream()
-                .filter(workout -> !changedIds.contains(workout.getId()))
-                .map(workout -> new ResourceVersion(WORKOUT, workout.getId(), workout.getVersion()))
-                .toList();
+
+        Set<UUID> deletedIds = workoutChanges.stream()
+                .filter(change -> change instanceof WorkoutChange.Deletion)
+                .map(change -> change.pushChange().resourceId())
+                .collect(Collectors.toSet());
+        RuleConflicts ruleConflicts = new RuleConflicts(changes);
+        for (Workout stored : workoutRepository.findAllForItems(user, workoutsByItem.keySet())) {
+            if (!deletedIds.contains(stored.getId())) {
+                ruleConflicts.addStored(WORKOUT, stored.getId(), stored.getVersion());
+                workoutsByItem.get(stored.getProgramItem().getId()).add(stored.getId());
+            }
+        }
+        workoutsByItem.forEach((itemId, workoutIds) -> {
+            if (workoutIds.size() > 1) {
+                ruleConflicts.add("Program item " + itemId + " has more than one workout", WORKOUT, workoutIds);
+            }
+        });
+        return ruleConflicts.toList();
     }
 
     /**

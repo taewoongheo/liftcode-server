@@ -23,6 +23,7 @@ import com.liftcode.liftcode_server.workout.service.WorkoutChange.Update;
 import com.liftcode.liftcode_server.workout.service.WorkoutChange.UpdateValues;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -72,8 +73,8 @@ class WorkoutSyncHandler implements SyncHandler {
                             "A create must not have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
                 CreationValues parsedValues = valuesReader.readAll(pushChange.values(), CreationValues.class);
-                requireValidWorkoutName(parsedValues.name());
-                return new Creation(pushChange, parsedValues);
+                return new Creation(pushChange,
+                        new CreationValues(parsedValues.programItemId(), trimWorkoutName(parsedValues.name())));
             }
             case UPDATE -> {
                 if (pushChange.baseVersion() == null) {
@@ -81,8 +82,7 @@ class WorkoutSyncHandler implements SyncHandler {
                             "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
                 UpdateValues parsedValues = valuesReader.readAll(pushChange.values(), UpdateValues.class);
-                requireValidWorkoutName(parsedValues.name());
-                return new Update(pushChange, parsedValues);
+                return new Update(pushChange, new UpdateValues(trimWorkoutName(parsedValues.name())));
             }
             case DELETE -> {
                 if (pushChange.baseVersion() == null) {
@@ -100,15 +100,20 @@ class WorkoutSyncHandler implements SyncHandler {
         }
     }
 
-    /** Matches the database check, which trims only spaces. */
-    private static void requireValidWorkoutName(String name) {
-        String trimmed = name.replaceAll("^ +| +$", "");
+    /**
+     * Returns the name without surrounding spaces, which is what the server stores and records, and rejects one that
+     * is too short or too long. Matches the database check, which trims only spaces. Storing the trimmed name keeps
+     * any accepted name within the column's length, however many spaces surround it.
+     */
+    private static String trimWorkoutName(String name) {
+        String trimmed = StringUtils.trimTrailingCharacter(StringUtils.trimLeadingCharacter(name, ' '), ' ');
         int length = trimmed.codePointCount(0, trimmed.length());
         if (length < 1 || length > Workout.MAX_NAME_LENGTH) {
             throw new InvalidRequestException(
                     "Field 'name' must be 1 to %d characters long without surrounding spaces"
                             .formatted(Workout.MAX_NAME_LENGTH));
         }
+        return trimmed;
     }
 
     /**

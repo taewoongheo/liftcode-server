@@ -21,6 +21,7 @@ import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
 import com.liftcode.liftcode_server.user.domain.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,8 +61,8 @@ class ProgramSyncHandler implements SyncHandler {
                             "A create must not have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
                 CreationValues parsedValues = valuesReader.readAll(pushChange.values(), CreationValues.class);
-                requireValidProgramName(parsedValues.name());
-                return new Creation(pushChange, parsedValues);
+                return new Creation(pushChange, new CreationValues(
+                        trimProgramName(parsedValues.name()), parsedValues.progressStartedAt()));
             }
             case UPDATE -> {
                 if (pushChange.baseVersion() == null) {
@@ -69,8 +70,8 @@ class ProgramSyncHandler implements SyncHandler {
                             "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
                 UpdateValues parsedValues = valuesReader.readAll(pushChange.values(), UpdateValues.class);
-                requireValidProgramName(parsedValues.name());
-                return new Update(pushChange, parsedValues);
+                return new Update(pushChange, new UpdateValues(
+                        trimProgramName(parsedValues.name()), parsedValues.progressStartedAt()));
             }
             case DELETE -> {
                 if (pushChange.baseVersion() == null) {
@@ -93,14 +94,15 @@ class ProgramSyncHandler implements SyncHandler {
      * instead of failing on the constraint. PostgreSQL's {@code trim} removes only spaces, and its
      * {@code length} counts characters rather than UTF-16 code units.
      */
-    private static void requireValidProgramName(String name) {
-        String trimmed = name.replaceAll("^ +| +$", "");
+    private static String trimProgramName(String name) {
+        String trimmed = StringUtils.trimTrailingCharacter(StringUtils.trimLeadingCharacter(name, ' '), ' ');
         int length = trimmed.codePointCount(0, trimmed.length());
         if (length < 1 || length > Program.MAX_NAME_LENGTH) {
             throw new InvalidRequestException(
                     "Field 'name' must be 1 to %d characters long without surrounding spaces"
                             .formatted(Program.MAX_NAME_LENGTH));
         }
+        return trimmed;
     }
 
     @Override

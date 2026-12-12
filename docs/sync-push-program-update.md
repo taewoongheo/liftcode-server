@@ -46,7 +46,7 @@ An update sends every field, as a create does, with the current value of each fi
 
 - `values` is missing or leaves out a key, including `{}`.
 - a key is sent as `null`, or as a value that reads as `null`, such as `""` for `progressStartedAt`. Neither field can be cleared.
-- `name` is empty or longer than 50 characters after removing surrounding spaces. Creates are checked the same way.
+- `name` is empty or longer than 50 characters after removing surrounding spaces. Creates are checked the same way, and both store and record the name without its surrounding spaces.
 - a key is not in the table above, or its value has the wrong type. Creates are rejected the same way.
 
 A restart sends the current name:

@@ -1,6 +1,6 @@
 # Sync push: create a workout
 
-**Status.** Describes the create that the tests in `SyncPushWorkoutCreateTest`, `SyncPushWorkoutCreateValidationTest`, `SyncPushProgramDeleteTest`, and `SyncPullTest` cover. Updates and deletes are described in `sync-push-workout-update.md` and `sync-push-workout-delete.md`. The workout's exercises and sets are not synced yet. Standalone workouts, which have no program item, are not supported yet.
+**Status.** Describes the create that the tests in `SyncPushWorkoutCreateTest`, `SyncPushWorkoutCreateValidationTest`, `SyncPushProgramDeleteTest`, and `SyncPullTest` cover. Updates and deletes are described in `sync-push-workout-update.md` and `sync-push-workout-delete.md`. The workout's exercises and sets are separate resources (`sync-push-workout-exercise-create.md`, `sync-push-workout-set-create.md`). Standalone workouts, which have no program item, are not supported yet.
 
 ## Request
 
@@ -46,7 +46,7 @@ Workouts use the same endpoint and request shape as programs: `POST /sync/{userI
 | Key | Type | Meaning |
 |---|---|---|
 | `programItemId` | UUID | The program item the workout belongs to. It exists on the server or is created in the same operation, and has no workout yet. |
-| `name` | string | 1 to 40 characters after removing surrounding spaces. The name is stored as sent. |
+| `name` | string | 1 to 40 characters after removing surrounding spaces. The server stores and records the name without its surrounding spaces, so any amount of them fits the column. |
 
 Both keys are required and cannot be null. The workout's exercises and sets are separate resources, so `exerciseList` and `setLists` are rejected as unknown keys.
 
@@ -55,7 +55,7 @@ Both keys are required and cannot be null. The workout's exercises and sets are 
 1. If the operation ID was already applied, return the stored result.
 2. Reject the request with 400 if `baseVersion` is not null, a key is missing, null, or unknown, or `name` is too short or too long.
 3. If a workout with the same ID exists and belongs to the user, respond with `CONFLICT` and its current version, as program creates do. If it belongs to another user, reject the request with 400.
-4. If the item already has a workout, respond with `CONFLICT` and that workout's version: two devices turned the same rest day into a workout day. A workout that the operation deletes does not count. Two workouts for one item in the operation are a client bug, and the database's unique key fails the push with 500.
+4. If the item already has a workout that the operation does not change, respond with `CONFLICT` and that workout's version: two devices turned the same rest day into a workout day. A workout that the operation deletes does not count, so an operation can replace an item's workout. If the operation gives the item two workouts by itself, such as two creates, or a rename of the item's workout and a create, it contradicts itself, and the request is rejected with 400.
 5. Apply the operation's changes with each parent before its children, whatever order the client sent them in. `SyncResourceType` declares `WORKOUT` after `PROGRAM_ITEM`, so a program is applied first, then its items, then their workouts.
 6. When applying the workout, reject the request with 400 if the item does not exist, including one that another device deleted, or belongs to another user.
 7. Save the workout at version 0 and record the change in `sync_change_log` with the values as the server stored them. The log lists the changes in the order the server applied them. The item and the program keep their versions.
