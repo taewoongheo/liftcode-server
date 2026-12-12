@@ -11,22 +11,16 @@ import lombok.NonNull;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.UUID;
 
 /**
- * A user's note on a catalog exercise. Every device derives the same ID for the same user and exercise
- * ({@link #syncId}), so notes that two devices write offline for one exercise are one resource.
+ * A user's note on a catalog exercise. A user has at most one note on each exercise. The note has a random ID, as
+ * other synced rows do, and sync checks the pair of user and exercise when a note is created.
  * <p>
  * A note is never deleted while its user exists: clearing a note stores null and keeps the row.
  */
 @Entity
-@Table(name = "exercise_notes", uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "exercise_key"}),
-        check = @CheckConstraint(name = "exercise_note_sync_id",
-                constraint = "id = md5(user_id::text || ':exercise_notes:' || exercise_key)::uuid"))
+@Table(name = "exercise_notes", uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "exercise_key"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ExerciseNote extends VersionedEntity {
@@ -53,22 +47,6 @@ public class ExerciseNote extends VersionedEntity {
         this.user = user;
         this.exerciseKey = exerciseKey;
         this.note = note;
-    }
-
-    /**
-     * Returns the ID that the client derives for this user's note on the exercise, and that the table's check
-     * requires: the MD5 digest of {@code "{userId}:exercise_notes:{exerciseKey}"} read as a UUID, without the
-     * version bits that {@link UUID#nameUUIDFromBytes} would set.
-     */
-    public static UUID syncId(UUID userId, String exerciseKey) {
-        try {
-            byte[] digest = MessageDigest.getInstance("MD5")
-                    .digest((userId + ":exercise_notes:" + exerciseKey).getBytes(StandardCharsets.UTF_8));
-            ByteBuffer bytes = ByteBuffer.wrap(digest);
-            return new UUID(bytes.getLong(), bytes.getLong());
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("MD5 is not available", e);
-        }
     }
 
     /** Replaces the note. Null clears it. */

@@ -23,10 +23,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SyncPushExerciseNoteCreateTest extends SyncPushTestSupport {
 
     @Test
-    @DisplayName("사용자와 운동에서 만든 ID 로 노트를 만들면 버전 0 으로 저장하고 모든 값을 기록한다")
+    @DisplayName("노트를 만들면 버전 0 으로 저장하고 모든 값을 기록한다")
     void createNote() {
         User user = newUser();
-        UUID noteId = ExerciseNote.syncId(user.getId(), "barbell_bench_press");
+        UUID noteId = UUID.randomUUID();
 
         PushResponse response = push(user, exerciseNoteCreate(noteId, "barbell_bench_press", "Keep elbows tucked"));
         flushAndClear();
@@ -44,7 +44,7 @@ class SyncPushExerciseNoteCreateTest extends SyncPushTestSupport {
     @DisplayName("서버에 닿기 전에 비운 노트는 null 로 만들 수 있다")
     void createClearedNote() {
         User user = newUser();
-        UUID noteId = ExerciseNote.syncId(user.getId(), "plank");
+        UUID noteId = UUID.randomUUID();
 
         PushResponse response = push(user, exerciseNoteCreate(noteId, "plank", null));
         flushAndClear();
@@ -58,7 +58,7 @@ class SyncPushExerciseNoteCreateTest extends SyncPushTestSupport {
     @DisplayName("노트 길이는 UTF-16 단위가 아니라 문자 수로 센다")
     void countNoteLengthInCharacters() {
         User user = newUser();
-        UUID noteId = ExerciseNote.syncId(user.getId(), "plank");
+        UUID noteId = UUID.randomUUID();
         String note = "\uD83D\uDCAA".repeat(ExerciseNote.MAX_NOTE_LENGTH);
 
         PushResponse response = push(user, exerciseNoteCreate(noteId, "plank", note));
@@ -69,8 +69,8 @@ class SyncPushExerciseNoteCreateTest extends SyncPushTestSupport {
     }
 
     @Test
-    @DisplayName("다른 기기가 같은 운동의 노트를 먼저 만들었으면 CONFLICT 로 응답하고 그 노트를 담는다")
-    void conflictWhenAnotherDeviceCreatedNote() {
+    @DisplayName("같은 ID 의 노트가 이미 있으면 CONFLICT 로 응답하고 그 노트를 담는다")
+    void conflictWhenNoteIdExists() {
         User user = newUser();
         UUID noteId = givenExerciseNote(user, "plank", "Brace the core");
 
@@ -80,5 +80,35 @@ class SyncPushExerciseNoteCreateTest extends SyncPushTestSupport {
         assertThat(result.status()).isEqualTo(CONFLICT);
         assertThat(result.resources()).containsExactly(new ResourceVersion(EXERCISE_NOTE, noteId, 0));
         assertThat(findExerciseNote(noteId).getNote()).isEqualTo("Brace the core");
+    }
+
+    @Test
+    @DisplayName("다른 기기가 같은 운동의 노트를 다른 ID 로 먼저 만들었으면 CONFLICT 로 응답하고 그 노트를 담는다")
+    void conflictWhenAnotherDeviceCreatedNoteForExercise() {
+        User user = newUser();
+        UUID storedId = givenExerciseNote(user, "plank", "Brace the core");
+        UUID noteId = UUID.randomUUID();
+
+        PushResult result = push(user, exerciseNoteCreate(noteId, "plank", "Squeeze glutes")).results().get(0);
+        flushAndClear();
+
+        assertThat(result.status()).isEqualTo(CONFLICT);
+        assertThat(result.resources()).containsExactly(new ResourceVersion(EXERCISE_NOTE, storedId, 0));
+        assertThat(exerciseNoteRepository.findById(noteId)).isEmpty();
+        assertThat(findExerciseNote(storedId).getNote()).isEqualTo("Brace the core");
+    }
+
+    @Test
+    @DisplayName("다른 사용자에게 같은 운동의 노트가 있어도 노트를 만든다")
+    void createNoteWhenAnotherUserHasNoteForExercise() {
+        givenExerciseNote(newUser(), "plank", "Brace the core");
+        User user = newUser();
+        UUID noteId = UUID.randomUUID();
+
+        PushResult result = push(user, exerciseNoteCreate(noteId, "plank", "Squeeze glutes")).results().get(0);
+        flushAndClear();
+
+        assertThat(result.status()).isEqualTo(APPLIED);
+        assertThat(findExerciseNote(noteId).getNote()).isEqualTo("Squeeze glutes");
     }
 }
