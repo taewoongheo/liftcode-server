@@ -75,3 +75,10 @@
 - [ ] 서버의 운동 카탈로그(`src/main/resources/exercise-catalog.json`)를 앱 카탈로그에서 만드는 도구를 둔다. 지금은 앱의 `exerciseDefinitions` 와 `getExerciseTrackingType` 으로 한 번 뽑아 넣었다. 앱에 운동을 추가하면 서버를 먼저 배포해야 한다.
 
 FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 워크아웃을 모르므로 PROGRAM_ITEM 에는 `workoutId` 가 없고, 휴식일은 워크아웃 행이 없는 아이템이다. 프로그램을 지우면 아이템, 워크아웃, 운동, 세트가 DB cascade 로 함께 지워진다. 워크아웃은 적용할 때 자기 아이템을 확인하므로, `SyncResourceType` 에서 `WORKOUT`, `WORKOUT_EXERCISE`, `WORKOUT_SET` 을 `PROGRAM_ITEM` 뒤로 옮겼다. 단일 워크아웃은 아직 다루지 않는다. 허용할 때 `program_item_id` 의 not null 을 풀거나 단일 워크아웃을 감싸는 프로그램을 둔다.
+
+### 13. 헬스장을 동기화한다
+
+- [x] GYM 과 GYM_EQUIPMENT_WEIGHT_SETTING 을 따로 자원으로 만들었다(`docs/sync-push-gym.md`, `docs/sync-push-gym-equipment-weight-setting.md`). 모든 자원이 무작위 ID 를 쓰고, 키가 겹치면 CONFLICT 로 응답한다. 운동 노트도 이 방식으로 바꿨다.
+- [ ] 서버의 장비 카탈로그(`src/main/resources/equipment-catalog.json`)도 12 의 도구로 앱 카탈로그에서 만든다. 지금은 앱의 `equipment-catalog.ts` 에서 한 번 뽑아 넣었다.
+- [ ] 기본 헬스장을 동기화할 때, 선택된 헬스장을 지우면 `users.default_gym_id` 를 서비스에서 비운다(7 과 같은 문제).
+- [ ] 워밍업을 동기화할 때 사용자 기본값의 ID 를 정한다. 지금 계획(`id = user_id`, 초기화는 삭제)이면 지우고 다시 만든 기본값이 같은 ID 를 버전 0 으로 다시 써서, 오래된 변경이 버전 검사를 통과한다.
