@@ -1,5 +1,7 @@
 package com.liftcode.liftcode_server.sync.service;
 
+import com.liftcode.liftcode_server.exercise.domain.ExerciseNote;
+import com.liftcode.liftcode_server.exercise.repository.ExerciseNoteRepository;
 import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.program.domain.ProgramItem;
 import com.liftcode.liftcode_server.program.repository.ProgramItemRepository;
@@ -12,12 +14,23 @@ import com.liftcode.liftcode_server.sync.dto.push.PushResponse;
 import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
+import com.liftcode.liftcode_server.workout.domain.SetType;
+import com.liftcode.liftcode_server.workout.domain.Workout;
+import com.liftcode.liftcode_server.workout.domain.SupersetPartner;
+import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
+import com.liftcode.liftcode_server.workout.domain.WorkoutSet;
+import com.liftcode.liftcode_server.workout.repository.WorkoutExerciseRepository;
+import com.liftcode.liftcode_server.workout.repository.WorkoutRepository;
+import com.liftcode.liftcode_server.workout.repository.WorkoutSetRepository;
+import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,8 +38,12 @@ import java.util.UUID;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.EXERCISE_NOTE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_SET;
 
 /**
  * Shared setup and helpers for {@link SyncService#push} tests.
@@ -34,7 +51,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.P
  */
 @SpringBootTest
 @Transactional
-abstract class SyncPushTestSupport {
+public abstract class SyncPushTestSupport {
 
     protected static final String STARTED_AT = "2026-11-26T09:00:00Z";
 
@@ -46,6 +63,18 @@ abstract class SyncPushTestSupport {
 
     @Autowired
     protected ProgramItemRepository programItemRepository;
+
+    @Autowired
+    protected WorkoutRepository workoutRepository;
+
+    @Autowired
+    protected WorkoutExerciseRepository workoutExerciseRepository;
+
+    @Autowired
+    protected WorkoutSetRepository workoutSetRepository;
+
+    @Autowired
+    protected ExerciseNoteRepository exerciseNoteRepository;
 
     @Autowired
     protected SyncChangeLogRepository syncChangeLogRepository;
@@ -84,6 +113,60 @@ abstract class SyncPushTestSupport {
         return itemId;
     }
 
+    /**
+     * Creates a workout at version 0 for the item and clears the persistence context,
+     * so the next push reads the workout from the database.
+     */
+    protected UUID givenWorkout(User user, UUID itemId, String name) {
+        UUID workoutId = UUID.randomUUID();
+        push(user, workoutCreate(workoutId, itemId, name));
+        flushAndClear();
+        return workoutId;
+    }
+
+    /** Creates a workout at version 0 in a new program with one item. */
+    protected UUID givenWorkout(User user, String name) {
+        return givenWorkout(user, givenProgramItem(user, givenProgram(user, "ProgramA"), "V0"), name);
+    }
+
+    /**
+     * Creates an exercise at version 0 in the workout and clears the persistence context,
+     * so the next push reads the exercise from the database.
+     */
+    protected UUID givenWorkoutExercise(User user, UUID workoutId, String exerciseKey, String sortKey) {
+        UUID exerciseId = UUID.randomUUID();
+        push(user, workoutExerciseCreate(exerciseId, workoutId, exerciseKey, sortKey));
+        flushAndClear();
+        return exerciseId;
+    }
+
+    /**
+     * Creates a working set of 8 to 10 reps at version 0 in the exercise and clears the persistence context,
+     * so the next push reads the set from the database.
+     */
+    protected UUID givenWorkoutSet(User user, UUID exerciseId, String sortKey) {
+        return givenWorkoutSet(user, exerciseId, null, sortKey, SetType.WORKING);
+    }
+
+    /** Creates a set of 8 to 10 reps at version 0, in the group of the parent when it is not null. */
+    protected UUID givenWorkoutSet(User user, UUID exerciseId, @Nullable UUID parentId, String sortKey, SetType setType) {
+        UUID setId = UUID.randomUUID();
+        push(user, workoutSetCreate(setId, workoutSetValues(exerciseId, parentId, sortKey, setType, 8, 10)));
+        flushAndClear();
+        return setId;
+    }
+
+    /**
+     * Creates the user's note on the exercise at version 0, with the ID the client derives, and clears the
+     * persistence context.
+     */
+    protected UUID givenExerciseNote(User user, String exerciseKey, @Nullable String note) {
+        UUID noteId = ExerciseNote.syncId(user.getId(), exerciseKey);
+        push(user, exerciseNoteCreate(noteId, exerciseKey, note));
+        flushAndClear();
+        return noteId;
+    }
+
     // ---- Requests ----
 
     /** Pushes one operation that contains the given changes. */
@@ -95,6 +178,15 @@ abstract class SyncPushTestSupport {
     protected static PushRequest pushRequest(PushChange... changes) {
         return new PushRequest(UUID.randomUUID(), List.of(
                 new PushOperation(UUID.randomUUID(), Instant.now(), List.of(changes))));
+    }
+
+    /** Pushes one operation for each list of changes, in order, in one request. */
+    @SafeVarargs
+    protected final PushResponse pushOperations(User user, List<PushChange>... operations) {
+        List<PushOperation> pushOperations = Arrays.stream(operations)
+                .map(changes -> new PushOperation(UUID.randomUUID(), Instant.now(), changes))
+                .toList();
+        return syncService.push(user.getId(), new PushRequest(UUID.randomUUID(), pushOperations));
     }
 
     protected static PushChange programCreate(Map<String, Object> values) {
@@ -133,6 +225,99 @@ abstract class SyncPushTestSupport {
         return Map.of("programId", programId.toString(), "sortKey", sortKey);
     }
 
+    protected static PushChange workoutCreate(UUID workoutId, UUID itemId, String name) {
+        return new PushChange(WORKOUT, workoutId, CREATE, null, workoutValues(itemId, name));
+    }
+
+    protected static PushChange workoutUpdate(UUID workoutId, int baseVersion, Map<String, Object> values) {
+        return new PushChange(WORKOUT, workoutId, UPDATE, baseVersion, values);
+    }
+
+    protected static PushChange workoutDelete(UUID workoutId, int baseVersion) {
+        return new PushChange(WORKOUT, workoutId, DELETE, baseVersion, null);
+    }
+
+    protected static Map<String, Object> workoutValues(UUID itemId, String name) {
+        return Map.of("programItemId", itemId.toString(), "name", name);
+    }
+
+    protected static PushChange workoutExerciseCreate(UUID exerciseId, UUID workoutId, String exerciseKey, String sortKey) {
+        return new PushChange(WORKOUT_EXERCISE, exerciseId, CREATE, null,
+                workoutExerciseValues(workoutId, exerciseKey, sortKey, SupersetPartner.NONE));
+    }
+
+    protected static PushChange workoutExerciseUpdate(UUID exerciseId, int baseVersion, Map<String, Object> values) {
+        return new PushChange(WORKOUT_EXERCISE, exerciseId, UPDATE, baseVersion, values);
+    }
+
+    protected static PushChange workoutExerciseDelete(UUID exerciseId, int baseVersion) {
+        return new PushChange(WORKOUT_EXERCISE, exerciseId, DELETE, baseVersion, null);
+    }
+
+    /** Returns every field of an exercise update. */
+    protected static Map<String, Object> workoutExerciseUpdateValues(String exerciseKey, String sortKey,
+                                                                     SupersetPartner supersetWith) {
+        return Map.of("exerciseKey", exerciseKey, "sortKey", sortKey, "supersetWith", supersetWith.name());
+    }
+
+    protected static Map<String, Object> workoutExerciseValues(
+            UUID workoutId, String exerciseKey, String sortKey, SupersetPartner supersetWith) {
+        return Map.of(
+                "workoutId", workoutId.toString(),
+                "exerciseKey", exerciseKey,
+                "sortKey", sortKey,
+                "supersetWith", supersetWith.name());
+    }
+
+    protected static PushChange workoutSetCreate(UUID setId, Map<String, Object> values) {
+        return new PushChange(WORKOUT_SET, setId, CREATE, null, values);
+    }
+
+    protected static PushChange workoutSetUpdate(UUID setId, int baseVersion, Map<String, Object> values) {
+        return new PushChange(WORKOUT_SET, setId, UPDATE, baseVersion, values);
+    }
+
+    protected static PushChange workoutSetDelete(UUID setId, int baseVersion) {
+        return new PushChange(WORKOUT_SET, setId, DELETE, baseVersion, null);
+    }
+
+    /** Returns every field of a set create, with no duration or distance target. */
+    protected static Map<String, Object> workoutSetValues(UUID exerciseId, @Nullable UUID parentId, String sortKey,
+                                                          SetType setType, @Nullable Integer repsMin,
+                                                          @Nullable Integer repsMax) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("workoutExerciseId", exerciseId.toString());
+        values.putAll(workoutSetUpdateValues(parentId, sortKey, setType, repsMin, repsMax));
+        return values;
+    }
+
+    /** Returns every field of a set update, which sends all fields but its exercise, with no duration or distance. */
+    protected static Map<String, Object> workoutSetUpdateValues(@Nullable UUID parentId, String sortKey, SetType setType,
+                                                                @Nullable Integer repsMin, @Nullable Integer repsMax) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("parentWorkoutSetId", parentId != null ? parentId.toString() : null);
+        values.put("sortKey", sortKey);
+        values.put("setType", setType.name());
+        values.put("targetRepsMin", repsMin);
+        values.put("targetRepsMax", repsMax);
+        values.put("targetDurationSeconds", null);
+        values.put("targetDistance", null);
+        return values;
+    }
+
+    protected static PushChange exerciseNoteCreate(UUID noteId, String exerciseKey, @Nullable String note) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("exerciseKey", exerciseKey);
+        values.put("note", note);
+        return new PushChange(EXERCISE_NOTE, noteId, CREATE, null, values);
+    }
+
+    protected static PushChange exerciseNoteUpdate(UUID noteId, int baseVersion, @Nullable String note) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("note", note);
+        return new PushChange(EXERCISE_NOTE, noteId, UPDATE, baseVersion, values);
+    }
+
     // ---- Reads ----
 
     /** Writes pending changes and clears the persistence context, as if the next push were a separate request. */
@@ -141,12 +326,28 @@ abstract class SyncPushTestSupport {
         em.clear();
     }
 
+    protected ExerciseNote findExerciseNote(UUID noteId) {
+        return exerciseNoteRepository.findById(noteId).orElseThrow();
+    }
+
     protected Program findProgram(UUID programId) {
         return programRepository.findById(programId).orElseThrow();
     }
 
     protected ProgramItem findProgramItem(UUID itemId) {
         return programItemRepository.findById(itemId).orElseThrow();
+    }
+
+    protected Workout findWorkout(UUID workoutId) {
+        return workoutRepository.findById(workoutId).orElseThrow();
+    }
+
+    protected WorkoutExercise findWorkoutExercise(UUID exerciseId) {
+        return workoutExerciseRepository.findById(exerciseId).orElseThrow();
+    }
+
+    protected WorkoutSet findWorkoutSet(UUID setId) {
+        return workoutSetRepository.findById(setId).orElseThrow();
     }
 
     /** Returns the changes recorded for the first operation of the response. */

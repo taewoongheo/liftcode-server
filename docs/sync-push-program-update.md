@@ -19,7 +19,7 @@ Updates use the same endpoint and request shape as creates: `POST /sync/{userId}
           "resourceId": "e926299e-6f67-431b-805a-e33fd4c4753c",
           "changeKind": "UPDATE",
           "baseVersion": 0,
-          "values": { "name": "Upper / Lower" }
+          "values": { "name": "Upper / Lower", "progressStartedAt": "2026-11-26T09:00:00Z" }
         }
       ]
     }
@@ -33,28 +33,26 @@ Updates use the same endpoint and request shape as creates: `POST /sync/{userId}
 | `resourceId` | The ID of a program that exists on the server |
 | `changeKind` | `UPDATE` |
 | `baseVersion` | The program's server version that the client last received. The first version is 0. |
-| `values` | Only the fields that changed |
+| `values` | Every field in the table below, changed or not |
 
 ## Values
 
-| Key | Type | Sent when |
+| Key | Type | Meaning |
 |---|---|---|
-| `name` | string | The user renames the program |
-| `progressStartedAt` | ISO-8601 instant | The user restarts the program |
+| `name` | string | The program's name. The user renames the program by changing it. |
+| `progressStartedAt` | ISO-8601 instant | When the program's progress started. The user restarts the program by changing it. |
 
-A key that is absent leaves the field unchanged. The server rejects the request with 400 when:
+An update sends every field, as a create does, with the current value of each field it does not change (see "Row-level sync" in `SCHEMA_CHANGES.md`). A missing field is an error, not "unchanged". The server rejects the request with 400 when:
 
+- `values` is missing or leaves out a key, including `{}`.
 - a key is sent as `null`, or as a value that reads as `null`, such as `""` for `progressStartedAt`. Neither field can be cleared.
-- `name` is empty or longer than 50 characters after removing surrounding spaces. Creates are checked the same way.
-- `values` is empty (`{}`) or missing.
+- `name` is empty or longer than 50 characters after removing surrounding spaces. Creates are checked the same way, and both store and record the name without its surrounding spaces.
 - a key is not in the table above, or its value has the wrong type. Creates are rejected the same way.
 
-```json
-{ "name": "Upper / Lower" }
-```
+A restart sends the current name:
 
 ```json
-{ "progressStartedAt": "2026-12-01T09:00:00Z" }
+{ "name": "Upper / Lower", "progressStartedAt": "2026-12-01T09:00:00Z" }
 ```
 
 ## Server processing
@@ -62,8 +60,8 @@ A key that is absent leaves the field unchanged. The server rejects the request 
 1. If the operation ID was already applied, return the stored result. This works as it does for creates.
 2. Reject the request with 400 if `baseVersion` is missing, the operation changes the same program more than once, the program does not exist, or it belongs to another user. A program that another device deleted does not exist either (see [Missing program](#missing-program)).
 3. If `baseVersion` differs from the program's current version, apply nothing and respond with `CONFLICT` (see [Conflict](#conflict)).
-4. Otherwise, apply each field in `values`. The program's version increases by 1 only when a stored field changes. An update whose values equal the stored values is still `APPLIED` and recorded in the change log, with the version unchanged (see item 6 in `todo.md`).
-5. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the sent fields as the server stored them. A value that Jackson converts, such as the number `123` sent as `name`, is recorded as the stored string `"123"`, so the logged change matches the program's state in pull.
+4. Otherwise, replace both fields with the sent values. The program's version increases by 1 only when a stored field changes. An update whose values equal the stored values is still `APPLIED` and recorded in the change log, with the version unchanged and no values (see item 6 in `todo.md`).
+5. Record the change in `sync_change_log` with kind `UPDATE`, the new version, and the fields whose value changed, as the server stored them. A pull reads these keys as the fields the server changed. A value that Jackson converts, such as the number `123` sent as `name`, is recorded as the stored string `"123"`, so the logged change matches the program's state in pull.
 
 ## Response
 

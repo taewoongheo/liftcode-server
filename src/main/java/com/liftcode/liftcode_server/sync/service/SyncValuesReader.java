@@ -1,6 +1,7 @@
 package com.liftcode.liftcode_server.sync.service;
 
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
+import jakarta.annotation.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -8,6 +9,8 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.RecordComponent;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -20,71 +23,71 @@ import java.util.stream.Collectors;
  * Jackson coerces some values of another JSON type, such as the number 123 into the string "123",
  * so the change log records the converted record rather than the sent values.
  * <p>
- * A create sends every field, so {@link #readAll} rejects a missing or null field.
- * An update sends only the fields that changed, so {@link #readPartial} leaves a missing field null
- * and rejects a field that is sent as null.
+ * A create and an update both send every field, so a missing field is an error and a null field means
+ * the field is empty. An update records only the fields it changed, so a pull can tell which fields changed.
  */
 @Component
 public class SyncValuesReader {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
-    private final JsonMapper allFieldsMapper;
-    private final JsonMapper partialMapper;
+    private final JsonMapper mapper;
 
     public SyncValuesReader(JsonMapper jsonMapper) {
-        this.allFieldsMapper = jsonMapper.rebuild()
-                .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .enable(DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES)
-                .build();
-        this.partialMapper = jsonMapper.rebuild()
+        this.mapper = jsonMapper.rebuild()
                 .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .disable(DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES)
                 .build();
     }
 
-    /** Reads values that must contain every field of the record, none of them null. */
-    public <T> T readAll(Map<String, Object> values, Class<T> type) {
-        requireValues(values);
-        return convert(allFieldsMapper, values, type);
-    }
-
     /**
-     * Reads values that contain only some fields of the record. A missing field is null in the result.
-     * Rejects empty values and a sent field that converts to null, which would otherwise look the same
-     * as a missing field. A field converts to null when it is sent as null, and also when Jackson coerces
-     * the sent value to null, such as an empty string for a timestamp.
+     * Reads values that must contain every field of the record. A field may be null only when the record marks it
+     * {@link Nullable}, such as a set's targets. A field converts to null when it is sent as null, and also when
+     * Jackson coerces the sent value to null, such as an empty string for a timestamp.
      */
-    public <T> T readPartial(Map<String, Object> values, Class<T> type) {
+    public <T extends Record> T readAll(Map<String, Object> values, Class<T> type) {
         requireValues(values);
-        if (values.isEmpty()) {
-            throw new InvalidRequestException("Field 'values' must not be empty");
-        }
-
-        T result = convert(partialMapper, values, type);
-
-        Map<?, ?> converted = partialMapper.convertValue(result, Map.class);
-        for (String field : values.keySet()) {
-            if (converted.get(field) == null) {
-                throw new InvalidRequestException("Missing or invalid value for field '%s'".formatted(field));
+        T result = convert(values, type);
+        for (RecordComponent component : type.getRecordComponents()) {
+            boolean nullable = component.isAnnotationPresent(Nullable.class);
+            if (!values.containsKey(component.getName()) || (valueOf(component, result) == null && !nullable)) {
+                throw new InvalidRequestException("Missing or invalid value for field '%s'".formatted(component.getName()));
             }
         }
         return result;
     }
 
+    private static Object valueOf(RecordComponent component, Record record) {
+        try {
+            return component.getAccessor().invoke(record);
+        } catch (IllegalAccessException | InvocationTargetException e) {
+            throw new IllegalStateException("Cannot read field '%s'".formatted(component.getName()), e);
+        }
+    }
+
     /**
-     * Converts parsed values into the values the change log records, with each field in the form it was
-     * stored, such as a string for a number sent as a string field. Leaves out null fields, which
-     * {@link #readPartial} uses for fields that were not sent.
+     * Converts the values of a create into the values the change log records, with each field in the form it was
+     * stored, such as a string for a number sent as a string field, and null fields kept.
      */
-    public Map<String, Object> toValues(Object parsedValues) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        partialMapper.convertValue(parsedValues, MAP_TYPE).forEach((field, value) -> {
-            if (value != null) {
-                values.put(field, value);
+    public Map<String, Object> toValues(Record parsedValues) {
+        return new LinkedHashMap<>(mapper.convertValue(parsedValues, MAP_TYPE));
+    }
+
+    /**
+     * Returns the fields of an update whose value differs from the stored one, in the form {@link #toValues} gives.
+     * A field the update empties is recorded as null. An update that changes nothing records no fields.
+     *
+     * @param storedValues the resource's values before the update, in the same record type as the update
+     */
+    public <T extends Record> Map<String, Object> toChangedValues(T storedValues, T parsedValues) {
+        Map<String, Object> stored = toValues(storedValues);
+        Map<String, Object> changed = new LinkedHashMap<>();
+        toValues(parsedValues).forEach((field, value) -> {
+            if (!Objects.equals(stored.get(field), value)) {
+                changed.put(field, value);
             }
         });
-        return values;
+        return changed;
     }
 
     private static void requireValues(Map<String, Object> values) {
@@ -93,7 +96,7 @@ public class SyncValuesReader {
         }
     }
 
-    private static <T> T convert(JsonMapper mapper, Map<String, Object> values, Class<T> type) {
+    private <T> T convert(Map<String, Object> values, Class<T> type) {
         try {
             return mapper.convertValue(values, type);
         } catch (JacksonException e) {

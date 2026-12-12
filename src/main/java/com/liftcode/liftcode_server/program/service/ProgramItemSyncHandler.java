@@ -44,6 +44,8 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.P
  * An item's program may be created in the same operation, so the handler checks the program when it applies
  * the item, not in {@link #findConflicts}. {@link SyncService} applies programs before their items, so the
  * program is saved by then. A missing program fails the whole push with 400, which rolls back every change.
+ * A sort key that another item holds, or more than {@link Program#MAX_ITEMS} items in a program, is a conflict, found
+ * by {@link ProgramSyncRules} before anything is applied.
  * <p>
  * Deleting a program deletes its items in the database without a {@code DELETE} for each item
  * (see {@code SyncService#readResources}). A client deletes an item on its own only when it removes one item.
@@ -79,10 +81,8 @@ class ProgramItemSyncHandler implements SyncHandler {
                     throw new InvalidRequestException(
                             "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
-                UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
-                if (parsedValues.sortKey() != null) {
-                    requireCanonicalSortKey(parsedValues.sortKey());
-                }
+                UpdateValues parsedValues = valuesReader.readAll(pushChange.values(), UpdateValues.class);
+                requireCanonicalSortKey(parsedValues.sortKey());
                 return new Update(pushChange, parsedValues);
             }
             case DELETE -> {
@@ -166,10 +166,9 @@ class ProgramItemSyncHandler implements SyncHandler {
                 CreationValues parsedValues = creation.parsedValues();
 
                 Program program = findOwnedProgram(user, parsedValues.programId());
-                requireUnusedSortKey(program, parsedValues.sortKey());
 
                 ProgramItem item = programItemRepository.save(
-                        new ProgramItem(pushChange.resourceId(), program, parsedValues.sortKey(), null));
+                        new ProgramItem(pushChange.resourceId(), program, parsedValues.sortKey()));
 
                 return new SyncChange(
                         pushChange.resourceType(),
@@ -186,11 +185,9 @@ class ProgramItemSyncHandler implements SyncHandler {
                         .orElseThrow(() -> new InvalidRequestException(
                                 "Program item not found: " + pushChange.resourceId()));
 
-                // The item's own key must not count as used, so an unchanged key skips the check.
-                if (parsedValues.sortKey() != null && !parsedValues.sortKey().equals(item.getSortKey())) {
-                    requireUnusedSortKey(item.getProgram(), parsedValues.sortKey());
-                    item.changeSortKey(parsedValues.sortKey());
-                }
+                UpdateValues storedValues = UpdateValues.of(item);
+                item.changeSortKey(parsedValues.sortKey());
+                // The version is incremented at flush, and an unchanged key leaves it as it was.
                 programItemRepository.flush();
 
                 return new SyncChange(
@@ -198,7 +195,7 @@ class ProgramItemSyncHandler implements SyncHandler {
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         item.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();
@@ -224,14 +221,6 @@ class ProgramItemSyncHandler implements SyncHandler {
             throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
         }
         return program;
-    }
-
-    private void requireUnusedSortKey(Program program, String sortKey) {
-        // FlushMode.AUTO, 같은 프로그램에서 키 겹치는지 검사
-        if (programItemRepository.existsByProgramAndSortKey(program, sortKey)) {
-            throw new InvalidRequestException(
-                    "Sort key already used in program " + program.getId() + ": " + sortKey);
-        }
     }
 
     @Override

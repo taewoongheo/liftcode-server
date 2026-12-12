@@ -1,6 +1,7 @@
 package com.liftcode.liftcode_server.log.domain;
 
 import com.liftcode.liftcode_server.common.domain.OrderedItem;
+import com.liftcode.liftcode_server.exercise.domain.TrackingType;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -55,8 +56,4 @@ public class ExerciseLog extends OrderedItem {
 
     @Column(nullable = false)
     private boolean supersetWithNext;
-
-    public enum TrackingType {
-        REPS, WEIGHT_REPS, TIME, TIME_DISTANCE
-    }
 }

@@ -21,6 +21,7 @@ import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
 import com.liftcode.liftcode_server.user.domain.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,19 +61,17 @@ class ProgramSyncHandler implements SyncHandler {
                             "A create must not have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
                 CreationValues parsedValues = valuesReader.readAll(pushChange.values(), CreationValues.class);
-                requireValidProgramName(parsedValues.name());
-                return new Creation(pushChange, parsedValues);
+                return new Creation(pushChange, new CreationValues(
+                        trimProgramName(parsedValues.name()), parsedValues.progressStartedAt()));
             }
             case UPDATE -> {
                 if (pushChange.baseVersion() == null) {
                     throw new InvalidRequestException(
                             "An update must have a base version: " + pushChange.resourceType() + " " + pushChange.resourceId());
                 }
-                UpdateValues parsedValues = valuesReader.readPartial(pushChange.values(), UpdateValues.class);
-                if (parsedValues.name() != null) {
-                    requireValidProgramName(parsedValues.name());
-                }
-                return new Update(pushChange, parsedValues);
+                UpdateValues parsedValues = valuesReader.readAll(pushChange.values(), UpdateValues.class);
+                return new Update(pushChange, new UpdateValues(
+                        trimProgramName(parsedValues.name()), parsedValues.progressStartedAt()));
             }
             case DELETE -> {
                 if (pushChange.baseVersion() == null) {
@@ -95,14 +94,15 @@ class ProgramSyncHandler implements SyncHandler {
      * instead of failing on the constraint. PostgreSQL's {@code trim} removes only spaces, and its
      * {@code length} counts characters rather than UTF-16 code units.
      */
-    private static void requireValidProgramName(String name) {
-        String trimmed = name.replaceAll("^ +| +$", "");
+    private static String trimProgramName(String name) {
+        String trimmed = StringUtils.trimTrailingCharacter(StringUtils.trimLeadingCharacter(name, ' '), ' ');
         int length = trimmed.codePointCount(0, trimmed.length());
         if (length < 1 || length > Program.MAX_NAME_LENGTH) {
             throw new InvalidRequestException(
                     "Field 'name' must be 1 to %d characters long without surrounding spaces"
                             .formatted(Program.MAX_NAME_LENGTH));
         }
+        return trimmed;
     }
 
     @Override
@@ -205,12 +205,10 @@ class ProgramSyncHandler implements SyncHandler {
                         .orElseThrow(() -> new InvalidRequestException(
                                 "Program not found: " + pushChange.resourceId()));
 
-                if (parsedValues.name() != null) {
-                    program.changeName(parsedValues.name());
-                }
-                if (parsedValues.progressStartedAt() != null) {
-                    program.updateProgressStartedAt(parsedValues.progressStartedAt());
-                }
+                UpdateValues storedValues = UpdateValues.of(program);
+                program.changeName(parsedValues.name());
+                program.updateProgressStartedAt(parsedValues.progressStartedAt());
+                // The version is incremented at flush, and unchanged values leave it as it was.
                 programRepository.flush();
 
                 return new SyncChange(
@@ -218,7 +216,7 @@ class ProgramSyncHandler implements SyncHandler {
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         program.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();

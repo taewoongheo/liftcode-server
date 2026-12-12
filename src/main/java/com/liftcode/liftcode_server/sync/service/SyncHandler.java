@@ -24,8 +24,10 @@ public interface SyncHandler {
     ParsedChange parse(PushChange pushChange);
 
     /**
-     * Returns the current version of each resource whose change conflicts with the stored state.
-     * Rejects a change that can never apply, such as one to another user's resource.
+     * Returns the current version of each resource whose base version is not its current version, and of each
+     * resource that a create would make again. Rejects a change that can never apply, such as one to a missing
+     * resource or to another user's. Rules that span several resources are checked by {@link SyncRules}.
+     * {@link SyncService} applies nothing of an operation that has a conflict.
      */
     List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes);
 

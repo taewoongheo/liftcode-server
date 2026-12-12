@@ -21,6 +21,8 @@ public class Program extends VersionedEntity {
 
     /** The longest name allowed, counted in characters after removing surrounding spaces. */
     public static final int MAX_NAME_LENGTH = 50;
+    /** The days a program has at most, as the app's editor allows. */
+    public static final int MAX_ITEMS = 14;
 
     @Id
     private UUID id;

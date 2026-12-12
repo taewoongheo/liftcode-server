@@ -1,8 +1,8 @@
 package com.liftcode.liftcode_server.program.service;
 
+import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
-import jakarta.annotation.Nullable;
 
 import java.time.Instant;
 
@@ -18,7 +18,13 @@ sealed interface ProgramChange extends ParsedChange {
 
     record Update(PushChange pushChange, UpdateValues parsedValues) implements ProgramChange {}
 
-    record UpdateValues(@Nullable String name, @Nullable Instant progressStartedAt) {}
+    /** An update sends every field, as a create does. */
+    record UpdateValues(String name, Instant progressStartedAt) {
+
+        static UpdateValues of(Program program) {
+            return new UpdateValues(program.getName(), program.getProgressStartedAt());
+        }
+    }
 
     record Deletion(PushChange pushChange) implements ProgramChange {}
 }

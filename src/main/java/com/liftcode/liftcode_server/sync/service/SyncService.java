@@ -16,7 +16,7 @@ import com.liftcode.liftcode_server.sync.repository.SyncChangeLogRepository;
 import com.liftcode.liftcode_server.sync.repository.SyncDeviceStateRepository;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
+import jakarta.persistence.EntityManager;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +40,12 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DEL
 import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.APPLIED;
 import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.CONFLICT;
 
+/**
+ * Pushes a device's changes to the server and pulls the changes that devices pushed. Each resource type has a
+ * {@link SyncHandler} that checks the versions of its changes and applies them. Rules that span several resources,
+ * such as those of one workout, are checked by a {@link SyncRules}, which sees all the changes of an operation. This
+ * service runs them in one transaction.
+ */
 @Slf4j
 @Service
 @Transactional(readOnly = true)
@@ -48,19 +54,31 @@ public class SyncService {
     private final SyncChangeLogRepository syncChangeLogRepository;
     private final SyncDeviceStateRepository syncDeviceStateRepository;
     private final UserRepository userRepository;
+    private final EntityManager entityManager;
     private final Map<SyncResourceType, SyncHandler> handlers;
+    private final List<SyncRules> rules;
 
     SyncService(SyncChangeLogRepository syncChangeLogRepository,
                        SyncDeviceStateRepository syncDeviceStateRepository,
                        UserRepository userRepository,
-                       List<SyncHandler> handlers) {
+                       EntityManager entityManager,
+                       List<SyncHandler> handlers,
+                       List<SyncRules> rules) {
         this.syncChangeLogRepository = syncChangeLogRepository;
         this.syncDeviceStateRepository = syncDeviceStateRepository;
         this.userRepository = userRepository;
+        this.entityManager = entityManager;
         this.handlers = handlers.stream()
                 .collect(Collectors.toMap(SyncHandler::resourceType, Function.identity()));
+        this.rules = List.copyOf(rules);
     }
 
+    /**
+     * Applies the operations in order and returns a result for each. An operation with a conflict applies nothing,
+     * and the push stops there: the operations before it stay applied, and the client pulls before it sends the
+     * rest again. A request the server can never apply throws {@link InvalidRequestException}, which rolls back
+     * the whole push. An operation that was already applied returns its stored result, so a client can retry.
+     */
     @Transactional
     public PushResponse push(UUID userId, PushRequest request) {
 
@@ -93,6 +111,11 @@ public class SyncService {
         return new PushResponse(results);
     }
 
+    /**
+     * Returns the change log entries after the device's cursor, with the current state of each resource they
+     * changed. The device's own entries come back too, so it can drop queued operations whose push response it
+     * never received.
+     */
     @Transactional
     public PullResponse pull(UUID userId, PullRequest request) {
         UUID deviceId = request.deviceId();
@@ -236,9 +259,10 @@ public class SyncService {
         return changes;
     }
 
-    private record ResourceKey(SyncResourceType resourceType, UUID resourceId) {}
-
-    /** Groups the changes by resource type, so each handler checks its changes with one lookup. */
+    /**
+     * Returns the conflicts of an operation: first the stale base versions, which each handler finds among its
+     * changes with one lookup, then the rules that the operation would break together with stored resources.
+     */
     private List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
         Map<SyncResourceType, List<ParsedChange>> changesByType = changes.stream()
                 .collect(Collectors.groupingBy(
@@ -246,13 +270,21 @@ public class SyncService {
 
         List<ResourceVersion> conflicts = new ArrayList<>();
         changesByType.forEach((type, group) -> conflicts.addAll(handlers.get(type).findConflicts(user, group)));
+        if (!conflicts.isEmpty()) {
+            return conflicts;
+        }
+        rules.forEach(rule -> conflicts.addAll(rule.findConflicts(user, changes)));
         return conflicts;
     }
 
+    /** Applies an operation that has no conflict, and records its changes as one change log entry. */
     private PushResult apply(User user, UUID deviceId, PushOperation operation, List<ParsedChange> changes) {
         List<SyncChange> syncChanges = new ArrayList<>();
         for (ParsedChange change : inApplyOrder(changes)) {
             syncChanges.add(handlers.get(change.pushChange().resourceType()).apply(user, change));
+            // 변경마다 DB 에 쓴다. 한 번에 flush 하면 Hibernate 가 insert 를 delete 보다 먼저 실행해서, 앞에서 지운
+            // 행의 정렬 키를 쓰는 생성이 유니크 제약에 걸린다.
+            entityManager.flush();
         }
 
         SyncChangeLog changeLog = syncChangeLogRepository.save(new SyncChangeLog(
@@ -278,6 +310,7 @@ public class SyncService {
                 .toList();
     }
 
+    /** Builds the result from the change log entry, so a retried operation gets the result it got the first time. */
     private static PushResult appliedResult(SyncChangeLog changeLog) {
         List<ResourceVersion> resources = changeLog.getChanges().stream()
                 .map(change -> new ResourceVersion(change.resourceType(), change.resourceId(), change.version()))
