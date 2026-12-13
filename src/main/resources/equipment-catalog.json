@@ -1,0 +1,112 @@
+{
+  "ab_wheel": [],
+  "adjustable_bench": [],
+  "barbell": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "battle_ropes": [],
+  "bench_press_rack": [],
+  "cable": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "captains_chair": [],
+  "chest_press": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "decline_bench": [],
+  "decline_bench_press_rack": [],
+  "deficit_platform": [],
+  "dip_bars": [],
+  "dumbbells": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "elliptical": [],
+  "exercise_ball": [],
+  "ez_bar": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "flat_bench": [],
+  "hip_thrust_machine": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "incline_bench_press_rack": [],
+  "jump_rope": [],
+  "kettlebells": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "lat_pulldown": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "leg_curl": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "leg_extension": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "leg_press": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "medicine_ball": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "other_machines": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "pec_deck": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "plyo_box": [],
+  "preacher_curl_bench": [],
+  "preacher_curl_machine": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "pull_up_bar": [],
+  "resistance_bands": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "roman_chair": [],
+  "row_cable": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "rowing_machine": [],
+  "smith_machine": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "squat_rack": [],
+  "stationary_bike": [],
+  "t_bar_row_machine": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "trap_bar": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "treadmill": [],
+  "weight_plates": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ],
+  "wrist_roller": [
+    "RANGE",
+    "BAR_AND_PLATES"
+  ]
+}

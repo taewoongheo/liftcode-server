@@ -1,7 +1,10 @@
 package com.liftcode.liftcode_server.sync.service.pull;
 
-import com.liftcode.liftcode_server.exercise.domain.ExerciseNote;
+import com.liftcode.liftcode_server.common.domain.WeightUnit;
 import com.liftcode.liftcode_server.exercise.dto.ExerciseNoteState;
+import com.liftcode.liftcode_server.gym.domain.WeightMethod;
+import com.liftcode.liftcode_server.gym.dto.GymEquipmentWeightSettingState;
+import com.liftcode.liftcode_server.gym.dto.GymState;
 import com.liftcode.liftcode_server.program.dto.ProgramItemState;
 import com.liftcode.liftcode_server.program.dto.ProgramState;
 import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
@@ -22,6 +25,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -29,6 +33,8 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CRE
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.EXERCISE_NOTE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.GYM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.GYM_EQUIPMENT_WEIGHT_SETTING;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
@@ -338,7 +344,7 @@ class SyncPullTest extends SyncPullTestSupport {
     @DisplayName("비운 운동 노트는 null 인 note 와 exerciseKey 를 담아 돌려준다")
     void returnClearedExerciseNoteState() {
         User user = newUser();
-        UUID noteId = ExerciseNote.syncId(user.getId(), "plank");
+        UUID noteId = UUID.randomUUID();
         pushed(user, exerciseNoteCreate(noteId, "plank", "Brace the core"));
         pushed(user, exerciseNoteUpdate(noteId, 0, null));
 
@@ -347,5 +353,43 @@ class SyncPullTest extends SyncPullTestSupport {
         assertThat(response.resources()).containsExactly(
                 PullResource.existing(EXERCISE_NOTE, noteId, 1, new ExerciseNoteState("plank", null)));
     }
-}
 
+    @Test
+    @DisplayName("헬스장과 무게 설정은 정렬한 ID 와 위치 순서의 구간을 담아 돌려준다")
+    void returnGymAndWeightSettingStates() {
+        User user = newUser();
+        UUID gymId = UUID.randomUUID();
+        UUID settingId = UUID.randomUUID();
+        pushed(user,
+                gymCreate(gymId, gymValues("Home", List.of("dumbbells", "barbell"), List.of("barbell_bench_press"))),
+                weightSettingCreate(settingId, gymId, "dumbbells", weightSettingValues("RANGE", "KG", null,
+                        List.of(range(3, 12.5, 30.0, 2.5), range(0, 2.0, 10.0, 1.0)), List.of())));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).containsExactlyInAnyOrder(
+                PullResource.existing(GYM, gymId, 0,
+                        new GymState("Home", List.of("barbell", "dumbbells"), List.of("barbell_bench_press"))),
+                PullResource.existing(GYM_EQUIPMENT_WEIGHT_SETTING, settingId, 0, new GymEquipmentWeightSettingState(
+                        gymId, "dumbbells", WeightMethod.RANGE, WeightUnit.KG, WeightUnit.KG, null,
+                        List.of(new GymEquipmentWeightSettingState.Range(0, 2.0, 10.0, 1.0),
+                                new GymEquipmentWeightSettingState.Range(3, 12.5, 30.0, 2.5)),
+                        List.of())));
+    }
+
+    @Test
+    @DisplayName("헬스장을 지우면 함께 지워진 무게 설정은 돌려주지 않는다")
+    void returnDeletedGymOnly() {
+        User user = newUser();
+        UUID gymId = UUID.randomUUID();
+        UUID settingId = UUID.randomUUID();
+        pushed(user,
+                gymCreate(gymId, gymValues("Home", List.of("barbell"), List.of())),
+                weightSettingCreate(settingId, gymId, "barbell", barAndPlatesValues(20.0, List.of(20.0))));
+        pushFrom(user, UUID.randomUUID(), DELETED_AT, gymDelete(gymId, 0));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).containsExactly(PullResource.deleted(GYM, gymId, 1, DELETED_AT));
+    }
+}

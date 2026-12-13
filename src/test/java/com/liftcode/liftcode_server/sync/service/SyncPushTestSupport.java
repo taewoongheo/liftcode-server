@@ -2,6 +2,10 @@ package com.liftcode.liftcode_server.sync.service;
 
 import com.liftcode.liftcode_server.exercise.domain.ExerciseNote;
 import com.liftcode.liftcode_server.exercise.repository.ExerciseNoteRepository;
+import com.liftcode.liftcode_server.gym.domain.Gym;
+import com.liftcode.liftcode_server.gym.domain.GymEquipmentWeightSetting;
+import com.liftcode.liftcode_server.gym.repository.GymEquipmentWeightSettingRepository;
+import com.liftcode.liftcode_server.gym.repository.GymRepository;
 import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.program.domain.ProgramItem;
 import com.liftcode.liftcode_server.program.repository.ProgramItemRepository;
@@ -39,6 +43,8 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CRE
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.UPDATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.EXERCISE_NOTE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.GYM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.GYM_EQUIPMENT_WEIGHT_SETTING;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
@@ -75,6 +81,12 @@ public abstract class SyncPushTestSupport {
 
     @Autowired
     protected ExerciseNoteRepository exerciseNoteRepository;
+
+    @Autowired
+    protected GymRepository gymRepository;
+
+    @Autowired
+    protected GymEquipmentWeightSettingRepository gymEquipmentWeightSettingRepository;
 
     @Autowired
     protected SyncChangeLogRepository syncChangeLogRepository;
@@ -156,15 +168,39 @@ public abstract class SyncPushTestSupport {
         return setId;
     }
 
-    /**
-     * Creates the user's note on the exercise at version 0, with the ID the client derives, and clears the
-     * persistence context.
-     */
+    /** Creates the user's note on the exercise at version 0 and clears the persistence context. */
     protected UUID givenExerciseNote(User user, String exerciseKey, @Nullable String note) {
-        UUID noteId = ExerciseNote.syncId(user.getId(), exerciseKey);
+        UUID noteId = UUID.randomUUID();
         push(user, exerciseNoteCreate(noteId, exerciseKey, note));
         flushAndClear();
         return noteId;
+    }
+
+    /**
+     * Creates a gym at version 0 with the equipment and exercises and clears the persistence context,
+     * so the next push reads the gym from the database.
+     */
+    protected UUID givenGym(User user, String name, List<String> equipmentIds, List<String> exerciseIds) {
+        UUID gymId = UUID.randomUUID();
+        push(user, gymCreate(gymId, gymValues(name, equipmentIds, exerciseIds)));
+        flushAndClear();
+        return gymId;
+    }
+
+    /** Creates a gym at version 0 with a barbell and the barbell bench press. */
+    protected UUID givenGym(User user) {
+        return givenGym(user, "Home", List.of("barbell"), List.of("barbell_bench_press"));
+    }
+
+    /**
+     * Creates a weight setting at version 0 for the equipment and clears the persistence context,
+     * so the next push reads the setting from the database.
+     */
+    protected UUID givenWeightSetting(User user, UUID gymId, String equipmentId, Map<String, Object> values) {
+        UUID settingId = UUID.randomUUID();
+        push(user, weightSettingCreate(settingId, gymId, equipmentId, values));
+        flushAndClear();
+        return settingId;
     }
 
     // ---- Requests ----
@@ -318,6 +354,77 @@ public abstract class SyncPushTestSupport {
         return new PushChange(EXERCISE_NOTE, noteId, UPDATE, baseVersion, values);
     }
 
+    protected static PushChange gymCreate(UUID gymId, Map<String, Object> values) {
+        return new PushChange(GYM, gymId, CREATE, null, values);
+    }
+
+    protected static PushChange gymUpdate(UUID gymId, int baseVersion, Map<String, Object> values) {
+        return new PushChange(GYM, gymId, UPDATE, baseVersion, values);
+    }
+
+    protected static PushChange gymDelete(UUID gymId, int baseVersion) {
+        return new PushChange(GYM, gymId, DELETE, baseVersion, null);
+    }
+
+    protected static Map<String, Object> gymValues(String name, List<String> equipmentIds, List<String> exerciseIds) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("name", name);
+        values.put("equipmentIds", equipmentIds);
+        values.put("exerciseIds", exerciseIds);
+        return values;
+    }
+
+    /** A create sends the gym and the equipment along with every field of an update. */
+    protected static PushChange weightSettingCreate(UUID settingId, UUID gymId, String equipmentId,
+                                                    Map<String, Object> values) {
+        Map<String, Object> createValues = new LinkedHashMap<>();
+        createValues.put("gymId", gymId.toString());
+        createValues.put("equipmentId", equipmentId);
+        createValues.putAll(values);
+        return new PushChange(GYM_EQUIPMENT_WEIGHT_SETTING, settingId, CREATE, null, createValues);
+    }
+
+    protected static PushChange weightSettingUpdate(UUID settingId, int baseVersion, Map<String, Object> values) {
+        return new PushChange(GYM_EQUIPMENT_WEIGHT_SETTING, settingId, UPDATE, baseVersion, values);
+    }
+
+    protected static PushChange weightSettingDelete(UUID settingId, int baseVersion) {
+        return new PushChange(GYM_EQUIPMENT_WEIGHT_SETTING, settingId, DELETE, baseVersion, null);
+    }
+
+    /** The values of a bar and plates setting in kilograms, with no ranges. */
+    protected static Map<String, Object> barAndPlatesValues(double barWeight, List<Double> plates) {
+        return weightSettingValues("BAR_AND_PLATES", "KG", barWeight, List.of(), plates);
+    }
+
+    /** The values of a range setting in kilograms, with no bar or plates. */
+    protected static Map<String, Object> rangeValues(List<Map<String, Object>> ranges) {
+        return weightSettingValues("RANGE", "KG", null, ranges, List.of());
+    }
+
+    /** Every field of an update. The ranges and the bar use the same unit. */
+    protected static Map<String, Object> weightSettingValues(String activeWeightMethod, String unit,
+                                                             @Nullable Double barWeight,
+                                                             List<Map<String, Object>> ranges, List<Double> plates) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("activeWeightMethod", activeWeightMethod);
+        values.put("rangeUnit", unit);
+        values.put("barUnit", unit);
+        values.put("barWeight", barWeight);
+        values.put("ranges", ranges);
+        values.put("plateDenominations", plates);
+        return values;
+    }
+
+    protected static Map<String, Object> range(int position, double minWeight, double maxWeight, double increment) {
+        Map<String, Object> range = new LinkedHashMap<>();
+        range.put("position", position);
+        range.put("minWeight", minWeight);
+        range.put("maxWeight", maxWeight);
+        range.put("increment", increment);
+        return range;
+    }
+
     // ---- Reads ----
 
     /** Writes pending changes and clears the persistence context, as if the next push were a separate request. */
@@ -328,6 +435,14 @@ public abstract class SyncPushTestSupport {
 
     protected ExerciseNote findExerciseNote(UUID noteId) {
         return exerciseNoteRepository.findById(noteId).orElseThrow();
+    }
+
+    protected Gym findGym(UUID gymId) {
+        return gymRepository.findById(gymId).orElseThrow();
+    }
+
+    protected GymEquipmentWeightSetting findWeightSetting(UUID settingId) {
+        return gymEquipmentWeightSettingRepository.findById(settingId).orElseThrow();
     }
 
     protected Program findProgram(UUID programId) {

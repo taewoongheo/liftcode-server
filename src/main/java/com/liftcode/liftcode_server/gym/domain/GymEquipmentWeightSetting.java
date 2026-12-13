@@ -67,6 +67,37 @@ public class GymEquipmentWeightSetting extends VersionedEntity {
         this.activeWeightMethod = method;
     }
 
+    public void changeRangeUnit(@NonNull WeightUnit unit) {
+        this.rangeUnit = unit;
+    }
+
+    public void changeBarUnit(@NonNull WeightUnit unit) {
+        this.barUnit = unit;
+    }
+
+    /**
+     * Replaces the ranges by position. Only the positions that are gone are removed and only the ranges that differ
+     * are put, so Hibernate writes only those rows and an unchanged map leaves the setting's version as it was.
+     * A put of an equal range would still mark the map dirty.
+     */
+    public void replaceRanges(@NonNull Map<Integer, WeightRange> next) {
+        List<Integer> removed = ranges.keySet().stream()
+                .filter(position -> !next.containsKey(position))
+                .toList();
+        removed.forEach(ranges::remove);
+        next.forEach((position, range) -> {
+            if (!range.equals(ranges.get(position))) {
+                ranges.put(position, range);
+            }
+        });
+    }
+
+    /** Replaces the plate weights, changing the set in place as {@link #replaceRanges} does. */
+    public void replacePlateDenominations(@NonNull Collection<Double> next) {
+        plateDenominations.retainAll(next);
+        plateDenominations.addAll(next);
+    }
+
     @ElementCollection
     @CollectionTable(name = "gym_equipment_weight_ranges", joinColumns = @JoinColumn(name = "gym_equipment_weight_setting_id"))
     @MapKeyColumn(name = "position", columnDefinition = "integer check (position >= 0)")

@@ -59,9 +59,9 @@
 
 ### 10. 삭제의 적용 순서를 정한다
 
-- [ ] 한 operation 의 변경을 적용하는 순서를 change kind 별로 나눈다.
+- [x] 한 operation 에서 부모 DELETE 가 먼저 지운 자식의 변경은 건너뛴다. 순서를 change kind 별로 나누면 초기화 뒤 같은 키로 다시 만드는 operation(DELETE 뒤 CREATE)이 unique 에 걸려서, 순서는 그대로 두었다.
 
-`SyncService` 는 `SyncResourceType` 선언 순서대로, 부모를 자식보다 먼저 적용한다. 프로그램 아이템은 DB 가 프로그램과 함께 지우므로(`ON DELETE CASCADE`) 프로그램 삭제는 FK 에 걸리지 않는다. 다만 한 operation 에 PROGRAM DELETE 와 그 프로그램의 PROGRAM_ITEM DELETE 가 함께 오면, 프로그램을 먼저 지운 뒤 아이템을 지우다 `DataIntegrityViolationException` 으로 500 이 난다. 워크아웃도 프로그램이나 아이템과 함께 지워지므로 PROGRAM DELETE 나 PROGRAM_ITEM DELETE 가 WORKOUT DELETE 와 함께 와도 같다. 지금 클라이언트는 프로그램을 지울 때 WORKOUT DELETE 를 함께 보내지만, 부모 DELETE 만 보내기로 했다(`SCHEMA_CHANGES.md`). 이제 이 조합은 클라이언트가 규칙을 어긴 경우이므로 500 대신 400 으로 거부할지 정한다. `USER` 도 선언은 맨 앞이지만 선택한 헬스장, 프로그램, 워크아웃을 참조하므로, USER 동기화를 붙일 때 순서를 다시 본다.
+`SyncService` 는 `SyncResourceType` 선언 순서대로, 부모를 자식보다 먼저 적용한다. 프로그램 아이템은 DB 가 프로그램과 함께 지우므로(`ON DELETE CASCADE`) 프로그램 삭제는 FK 에 걸리지 않는다. 다만 한 operation 에 PROGRAM DELETE 와 그 프로그램의 PROGRAM_ITEM DELETE 가 함께 오면, 프로그램을 먼저 지운 뒤 아이템을 지우다 `DataIntegrityViolationException` 으로 500 이 난다. 워크아웃도 프로그램이나 아이템과 함께 지워지므로 PROGRAM DELETE 나 PROGRAM_ITEM DELETE 가 WORKOUT DELETE 와 함께 와도 같다. 지금 클라이언트는 프로그램을 지울 때 WORKOUT DELETE 를 함께 보내지만, 부모 DELETE 만 보내기로 했다(`SCHEMA_CHANGES.md`). 이 조합은 이제 건너뛴다. `findConflicts` 가 apply 전에 자식이 있음을 확인했으므로, apply 할 때 없으면 같은 operation 의 부모 DELETE 가 지운 것이다. CREATE 는 apply 전에 부모가 있었는지(`StoredParents`)로 처음부터 없던 부모(400)와 구분한다. `USER` 도 선언은 맨 앞이지만 선택한 헬스장, 프로그램, 워크아웃을 참조하므로, USER 동기화를 붙일 때 순서를 다시 본다.
 
 ### 11. sortKey 가 겹친 push 를 어떻게 풀지 정한다
 
@@ -75,3 +75,10 @@
 - [ ] 서버의 운동 카탈로그(`src/main/resources/exercise-catalog.json`)를 앱 카탈로그에서 만드는 도구를 둔다. 지금은 앱의 `exerciseDefinitions` 와 `getExerciseTrackingType` 으로 한 번 뽑아 넣었다. 앱에 운동을 추가하면 서버를 먼저 배포해야 한다.
 
 FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 워크아웃을 모르므로 PROGRAM_ITEM 에는 `workoutId` 가 없고, 휴식일은 워크아웃 행이 없는 아이템이다. 프로그램을 지우면 아이템, 워크아웃, 운동, 세트가 DB cascade 로 함께 지워진다. 워크아웃은 적용할 때 자기 아이템을 확인하므로, `SyncResourceType` 에서 `WORKOUT`, `WORKOUT_EXERCISE`, `WORKOUT_SET` 을 `PROGRAM_ITEM` 뒤로 옮겼다. 단일 워크아웃은 아직 다루지 않는다. 허용할 때 `program_item_id` 의 not null 을 풀거나 단일 워크아웃을 감싸는 프로그램을 둔다.
+
+### 13. 헬스장을 동기화한다
+
+- [x] GYM 과 GYM_EQUIPMENT_WEIGHT_SETTING 을 따로 자원으로 만들었다(`docs/sync-push-gym.md`, `docs/sync-push-gym-equipment-weight-setting.md`). 모든 자원이 무작위 ID 를 쓰고, 키가 겹치면 CONFLICT 로 응답한다. 운동 노트도 이 방식으로 바꿨다.
+- [ ] 서버의 장비 카탈로그(`src/main/resources/equipment-catalog.json`)도 12 의 도구로 앱 카탈로그에서 만든다. 지금은 앱의 `equipment-catalog.ts` 에서 한 번 뽑아 넣었다.
+- [ ] 기본 헬스장을 동기화할 때, 선택된 헬스장을 지우면 `users.default_gym_id` 를 서비스에서 비운다(7 과 같은 문제).
+- [ ] 워밍업을 동기화할 때 사용자 기본값의 ID 를 정한다. 지금 계획(`id = user_id`, 초기화는 삭제)이면 지우고 다시 만든 기본값이 같은 ID 를 버전 0 으로 다시 써서, 오래된 변경이 버전 검사를 통과한다.

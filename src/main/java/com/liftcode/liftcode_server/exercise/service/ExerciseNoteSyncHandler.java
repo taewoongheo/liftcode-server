@@ -14,6 +14,7 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
+import com.liftcode.liftcode_server.sync.service.StoredParents;
 import com.liftcode.liftcode_server.sync.service.SyncHandler;
 import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
 import com.liftcode.liftcode_server.user.domain.User;
@@ -25,6 +26,7 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -35,8 +37,9 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.E
  * Handles {@code EXERCISE_NOTE} for sync. A note has a create and an update but no delete: the client has no way
  * to delete a note, and clearing one sends null. A note is deleted only with its user.
  * <p>
- * The ID is derived from the user and the exercise key ({@link ExerciseNote#syncId}), so two devices that each
- * create a note for one exercise offline push the same ID, and the later create gets {@code CONFLICT}.
+ * A note has a random ID, as other resources do. A user has at most one note on each exercise, so two devices that
+ * each create a note for one exercise offline push two IDs, and {@link ExerciseNoteSyncRules} gives the later create
+ * {@code CONFLICT}.
  */
 @Component
 @RequiredArgsConstructor
@@ -112,24 +115,16 @@ class ExerciseNoteSyncHandler implements SyncHandler {
             UUID noteId = pushChange.resourceId();
             ExerciseNote existing = existingNotes.get(noteId);
 
-            if (change instanceof Creation creation) {
-                // The ID is this user's, so a stored note with it is this user's too.
-                String exerciseKey = creation.parsedValues().exerciseKey();
-                if (!noteId.equals(ExerciseNote.syncId(user.getId(), exerciseKey))) {
-                    throw new InvalidRequestException(
-                            "Resource ID is not the one derived from the user and exercise key: "
-                                    + EXERCISE_NOTE + " " + noteId);
-                }
+            if (change instanceof Creation) {
                 if (existing != null) {
+                    requireOwnedBy(existing, user);
                     conflicts.add(new ResourceVersion(EXERCISE_NOTE, noteId, existing.getVersion()));
                 }
             } else {
                 if (existing == null) {
                     throw new InvalidRequestException("Exercise note not found: " + noteId);
                 }
-                if (!existing.getUser().getId().equals(user.getId())) {
-                    throw new InvalidRequestException("Resource belongs to another user: " + EXERCISE_NOTE + " " + noteId);
-                }
+                requireOwnedBy(existing, user);
                 if (!existing.getVersion().equals(pushChange.baseVersion())) {
                     conflicts.add(new ResourceVersion(EXERCISE_NOTE, noteId, existing.getVersion()));
                 }
@@ -139,7 +134,7 @@ class ExerciseNoteSyncHandler implements SyncHandler {
     }
 
     @Override
-    public SyncChange apply(User user, ParsedChange change) {
+    public Optional<SyncChange> apply(User user, ParsedChange change, StoredParents storedParents) {
         switch (change) {
             case Creation creation -> {
                 PushChange pushChange = creation.pushChange();
@@ -148,12 +143,12 @@ class ExerciseNoteSyncHandler implements SyncHandler {
                 ExerciseNote note = exerciseNoteRepository.save(new ExerciseNote(
                         pushChange.resourceId(), user, parsedValues.exerciseKey(), parsedValues.note()));
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         note.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toValues(parsedValues)));
             }
             case Update update -> {
                 PushChange pushChange = update.pushChange();
@@ -168,22 +163,33 @@ class ExerciseNoteSyncHandler implements SyncHandler {
                 // The version is incremented at flush, and an unchanged note leaves it as it was.
                 exerciseNoteRepository.flush();
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         note.getVersion(),
-                        valuesReader.toChangedValues(storedValues, parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues)));
             }
             default -> throw new IllegalArgumentException(
                     "Not an exercise note change: " + change.pushChange().resourceType());
         }
     }
 
+    private static void requireOwnedBy(ExerciseNote note, User user) {
+        if (!isOwnedBy(note, user)) {
+            throw new InvalidRequestException("Resource belongs to another user: " + EXERCISE_NOTE + " " + note.getId());
+        }
+    }
+
+    private static boolean isOwnedBy(ExerciseNote note, User user) {
+        return note.getUser().getId().equals(user.getId());
+    }
+
     @Override
     public List<PullResource> readStates(User user, List<UUID> resourceIds) {
+        // The IDs come from this user's change log, but another user may have created the same random ID.
         return exerciseNoteRepository.findAllById(resourceIds).stream()
-                .filter(note -> note.getUser().getId().equals(user.getId()))
+                .filter(note -> isOwnedBy(note, user))
                 .map(note -> PullResource.existing(
                         EXERCISE_NOTE,
                         note.getId(),

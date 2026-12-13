@@ -1,7 +1,6 @@
 package com.liftcode.liftcode_server.sync.service.push.exercisenote;
 
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
-import com.liftcode.liftcode_server.exercise.domain.ExerciseNote;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.service.SyncPushTestSupport;
 import com.liftcode.liftcode_server.user.domain.User;
@@ -19,23 +18,35 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SyncPushExerciseNoteCreateValidationTest extends SyncPushTestSupport {
 
     @Test
-    @DisplayName("다른 사용자의 ID 로 노트를 만들면 요청을 거부한다")
-    void rejectIdOfAnotherUser() {
+    @DisplayName("다른 사용자의 노트 ID 로 노트를 만들면 요청을 거부한다")
+    void rejectIdOfAnotherUsersNote() {
+        UUID noteId = givenExerciseNote(newUser(), "plank", "Brace the core");
         User user = newUser();
-        UUID noteId = ExerciseNote.syncId(newUser().getId(), "plank");
 
-        assertThatThrownBy(() -> push(user, exerciseNoteCreate(noteId, "plank", "Brace the core")))
+        assertThatThrownBy(() -> push(user, exerciseNoteCreate(noteId, "squat_bodyweight", "Sit back")))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("Resource ID is not the one derived");
+                .hasMessageContaining("Resource belongs to another user");
 
-        assertThat(exerciseNoteRepository.findById(noteId)).isEmpty();
+        assertThat(findExerciseNote(noteId).getNote()).isEqualTo("Brace the core");
+    }
+
+    @Test
+    @DisplayName("한 operation 에서 같은 운동의 노트를 두 개 만들면 요청을 거부한다")
+    void rejectTwoNotesForExerciseInOperation() {
+        User user = newUser();
+
+        assertThatThrownBy(() -> push(user,
+                exerciseNoteCreate(UUID.randomUUID(), "plank", "Brace the core"),
+                exerciseNoteCreate(UUID.randomUUID(), "plank", "Squeeze glutes")))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("More than one note on exercise plank");
     }
 
     @Test
     @DisplayName("카탈로그에 없는 운동의 노트를 만들면 요청을 거부한다")
     void rejectExerciseNotInCatalog() {
         User user = newUser();
-        UUID noteId = ExerciseNote.syncId(user.getId(), "not_an_exercise");
+        UUID noteId = UUID.randomUUID();
 
         assertThatThrownBy(() -> push(user, exerciseNoteCreate(noteId, "not_an_exercise", "Brace the core")))
                 .isInstanceOf(InvalidRequestException.class)
@@ -46,7 +57,7 @@ class SyncPushExerciseNoteCreateValidationTest extends SyncPushTestSupport {
     @DisplayName("비운 노트를 빈 문자열로 보내면 요청을 거부한다")
     void rejectBlankNote() {
         User user = newUser();
-        UUID noteId = ExerciseNote.syncId(user.getId(), "plank");
+        UUID noteId = UUID.randomUUID();
 
         assertThatThrownBy(() -> push(user, exerciseNoteCreate(noteId, "plank", "  ")))
                 .isInstanceOf(InvalidRequestException.class)
@@ -57,7 +68,7 @@ class SyncPushExerciseNoteCreateValidationTest extends SyncPushTestSupport {
     @DisplayName("노트가 500 자를 넘으면 요청을 거부한다")
     void rejectLongNote() {
         User user = newUser();
-        UUID noteId = ExerciseNote.syncId(user.getId(), "plank");
+        UUID noteId = UUID.randomUUID();
 
         assertThatThrownBy(() -> push(user, exerciseNoteCreate(noteId, "plank", "a".repeat(501))))
                 .isInstanceOf(InvalidRequestException.class)

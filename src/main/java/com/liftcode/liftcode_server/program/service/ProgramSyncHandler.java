@@ -15,6 +15,7 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
+import com.liftcode.liftcode_server.sync.service.StoredParents;
 import com.liftcode.liftcode_server.sync.service.SyncHandler;
 import com.liftcode.liftcode_server.sync.service.SyncService;
 import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
@@ -24,8 +25,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -177,7 +181,7 @@ class ProgramSyncHandler implements SyncHandler {
     }
 
     @Override
-    public SyncChange apply(User user, ParsedChange change) {
+    public Optional<SyncChange> apply(User user, ParsedChange change, StoredParents storedParents) {
         switch (change) {
             case Creation creation -> {
                 PushChange pushChange = creation.pushChange();
@@ -190,12 +194,12 @@ class ProgramSyncHandler implements SyncHandler {
                                 parsedValues.name(),
                                 parsedValues.progressStartedAt()));
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         program.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toValues(parsedValues)));
             }
             case Update update -> {
                 PushChange pushChange = update.pushChange();
@@ -211,27 +215,32 @@ class ProgramSyncHandler implements SyncHandler {
                 // The version is incremented at flush, and unchanged values leave it as it was.
                 programRepository.flush();
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         program.getVersion(),
-                        valuesReader.toChangedValues(storedValues, parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues)));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();
                 programRepository.deleteById(pushChange.resourceId());
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         pushChange.baseVersion() + 1,
-                        null);
+                        null));
             }
             default -> throw new IllegalArgumentException(
                     "Not a program change: " + change.pushChange().resourceType());
         }
+    }
+
+    @Override
+    public Set<UUID> findStoredIds(Collection<UUID> ids) {
+        return programRepository.findAllById(ids).stream().map(Program::getId).collect(Collectors.toSet());
     }
 
     @Override
