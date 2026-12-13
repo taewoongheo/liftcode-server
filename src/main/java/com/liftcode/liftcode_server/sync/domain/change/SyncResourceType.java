@@ -26,7 +26,5 @@ public enum SyncResourceType {
     WORKOUT,
     WORKOUT_EXERCISE,
     WORKOUT_SET,
-    TRAINING_LOG,
-    EXERCISE_LOG,
-    SET_LOG
+    WORKOUT_LOG
 }
