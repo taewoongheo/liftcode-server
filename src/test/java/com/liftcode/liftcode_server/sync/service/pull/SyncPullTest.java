@@ -2,9 +2,11 @@ package com.liftcode.liftcode_server.sync.service.pull;
 
 import com.liftcode.liftcode_server.common.domain.WeightUnit;
 import com.liftcode.liftcode_server.exercise.dto.ExerciseNoteState;
+import com.liftcode.liftcode_server.exercise.domain.TrackingType;
 import com.liftcode.liftcode_server.gym.domain.WeightMethod;
 import com.liftcode.liftcode_server.gym.dto.GymEquipmentWeightSettingState;
 import com.liftcode.liftcode_server.gym.dto.GymState;
+import com.liftcode.liftcode_server.log.dto.WorkoutLogState;
 import com.liftcode.liftcode_server.program.dto.ProgramItemState;
 import com.liftcode.liftcode_server.program.dto.ProgramState;
 import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
@@ -39,6 +41,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.P
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_LOG;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_SET;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -391,5 +394,36 @@ class SyncPullTest extends SyncPullTestSupport {
         PullResponse response = pull(user, UUID.randomUUID(), 0L);
 
         assertThat(response.resources()).containsExactly(PullResource.deleted(GYM, gymId, 1, DELETED_AT));
+    }
+
+    @Test
+    @DisplayName("운동 기록은 운동과 세트를 순서대로 담아 버전 0 으로 돌려준다")
+    void returnWorkoutLogState() {
+        User user = newUser();
+        UUID logId = UUID.randomUUID();
+        UUID benchId = UUID.randomUUID();
+        UUID plankId = UUID.randomUUID();
+        UUID dropId = UUID.randomUUID();
+        UUID dropAfterId = UUID.randomUUID();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        Map<String, Object> values = withProgram(workoutLogValues("Push Day", List.of(
+                exerciseLogValues(benchId, "barbell_bench_press", "WEIGHT_REPS", List.of(
+                        setLogValues(dropId, null, "DROP", 50.0, 10),
+                        setLogValues(dropAfterId, dropId, "DROP", 40.0, 8))),
+                exerciseLogValues(plankId, "plank", "TIME", List.of()))), programId, itemId, "PPL", 0);
+        pushed(user, workoutLogCreate(logId, values));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).containsExactly(PullResource.existing(WORKOUT_LOG, logId, 0, new WorkoutLogState(
+                UUID.fromString((String) values.get("sourceWorkoutId")), "Push Day",
+                Instant.parse("2026-12-12T09:00:00Z"), Instant.parse("2026-12-12T10:05:00Z"), 3600, "",
+                programId, itemId, "PPL", 0,
+                List.of(
+                        new WorkoutLogState.ExerciseState(benchId, "barbell_bench_press", TrackingType.WEIGHT_REPS, false, List.of(
+                                new WorkoutLogState.SetState(dropId, null, SetType.DROP, 50.0, WeightUnit.KG, 10, null, null, null),
+                                new WorkoutLogState.SetState(dropAfterId, dropId, SetType.DROP, 40.0, WeightUnit.KG, 8, null, null, null))),
+                        new WorkoutLogState.ExerciseState(plankId, "plank", TrackingType.TIME, false, List.of())))));
     }
 }

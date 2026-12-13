@@ -1,0 +1,17 @@
+package com.liftcode.liftcode_server.log.repository;
+
+import com.liftcode.liftcode_server.log.domain.TrainingLog;
+import com.liftcode.liftcode_server.log.domain.WorkoutLog;
+import com.liftcode.liftcode_server.user.domain.User;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.UUID;
+
+public interface TrainingLogRepository extends JpaRepository<TrainingLog, UUID> {
+
+    @Query("select l from WorkoutLog l where l.user = :user and l.id in :ids")
+    List<WorkoutLog> findWorkoutLogs(User user, Collection<UUID> ids);
+}

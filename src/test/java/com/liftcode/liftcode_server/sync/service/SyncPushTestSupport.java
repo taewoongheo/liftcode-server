@@ -49,6 +49,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.P
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_LOG;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_SET;
 
 /**
@@ -423,6 +424,65 @@ public abstract class SyncPushTestSupport {
         range.put("maxWeight", maxWeight);
         range.put("increment", increment);
         return range;
+    }
+
+    protected static PushChange workoutLogCreate(UUID logId, Map<String, Object> values) {
+        return new PushChange(WORKOUT_LOG, logId, CREATE, null, values);
+    }
+
+    /** The values of a workout log outside a program, completed on 2026-12-12. */
+    protected static Map<String, Object> workoutLogValues(String name, List<Map<String, Object>> exerciseList) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("sourceWorkoutId", UUID.randomUUID().toString());
+        values.put("workoutNameSnapshot", name);
+        values.put("startedAt", "2026-12-12T09:00:00Z");
+        values.put("completedAt", "2026-12-12T10:05:00Z");
+        values.put("durationSeconds", 3600);
+        values.put("notes", "");
+        values.put("programId", null);
+        values.put("programItemId", null);
+        values.put("programNameSnapshot", null);
+        values.put("itemPositionSnapshot", null);
+        values.put("exerciseList", exerciseList);
+        return values;
+    }
+
+    /** Returns the values with the program item the workout was completed from. */
+    protected static Map<String, Object> withProgram(Map<String, Object> values, UUID programId, UUID programItemId,
+                                                     String programName, int itemPosition) {
+        Map<String, Object> withProgram = new LinkedHashMap<>(values);
+        withProgram.put("programId", programId.toString());
+        withProgram.put("programItemId", programItemId.toString());
+        withProgram.put("programNameSnapshot", programName);
+        withProgram.put("itemPositionSnapshot", itemPosition);
+        return withProgram;
+    }
+
+    protected static Map<String, Object> exerciseLogValues(UUID exerciseId, String exerciseKey, String trackingType,
+                                                           List<Map<String, Object>> setList) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("id", exerciseId.toString());
+        values.put("exerciseKey", exerciseKey);
+        values.put("trackingType", trackingType);
+        values.put("supersetWithNext", false);
+        values.put("setList", setList);
+        return values;
+    }
+
+    /** A set in kilograms with weight and reps, and no RIR, duration or distance. */
+    protected static Map<String, Object> setLogValues(UUID setId, @Nullable UUID parentSetLogId, String setType,
+                                                      @Nullable Double weight, @Nullable Integer reps) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("id", setId.toString());
+        values.put("parentSetLogId", parentSetLogId == null ? null : parentSetLogId.toString());
+        values.put("setType", setType);
+        values.put("actualWeight", weight);
+        values.put("actualWeightUnit", "KG");
+        values.put("actualReps", reps);
+        values.put("actualRir", null);
+        values.put("actualDurationSeconds", null);
+        values.put("actualDistance", null);
+        return values;
     }
 
     // ---- Reads ----
