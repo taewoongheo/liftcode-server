@@ -41,4 +41,8 @@ public class Goal extends VersionedEntity {
         this.user = user;
         this.goalJson = goalJson;
     }
+
+    public void changeGoalJson(@NonNull String goalJson) {
+        this.goalJson = goalJson;
+    }
 }
