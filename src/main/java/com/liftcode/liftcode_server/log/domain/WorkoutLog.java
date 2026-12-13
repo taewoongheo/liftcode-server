@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import static jakarta.persistence.CascadeType.ALL;
+import static jakarta.persistence.CascadeType.PERSIST;
 
 /**
  * A completed workout, with the exercises and sets the user did, in order. The workout's name is kept as it was when
@@ -36,7 +36,7 @@ public class WorkoutLog extends TrainingLog {
     @Column(length = MAX_NOTES_LENGTH)
     private String notes;
 
-    @OneToMany(mappedBy = "workoutLog", cascade = ALL)
+    @OneToMany(mappedBy = "workoutLog", cascade = PERSIST)
     @OrderBy("position ASC")
     private List<ExerciseLog> exerciseLogs = new ArrayList<>();
 

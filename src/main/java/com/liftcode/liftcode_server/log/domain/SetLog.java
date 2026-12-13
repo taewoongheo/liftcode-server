@@ -59,10 +59,6 @@ public class SetLog {
     @Column(check = @CheckConstraint(constraint = "actual_reps between 1 and 9999"))
     private Integer actualReps;
 
-    /*
-    * Double -> Integer 타입으로 변경
-    * TODO: 클라이언트 db 변경 필요
-    */
     @Column(check = @CheckConstraint(constraint = "actual_rir between 0 and 5"))
     private Integer actualRir;
 

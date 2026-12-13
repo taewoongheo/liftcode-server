@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import static jakarta.persistence.CascadeType.ALL;
+import static jakarta.persistence.CascadeType.PERSIST;
 import static jakarta.persistence.FetchType.LAZY;
 
 /**
@@ -49,7 +49,7 @@ public class ExerciseLog {
     @Column(nullable = false)
     private boolean supersetWithNext;
 
-    @OneToMany(mappedBy = "exerciseLog", cascade = ALL)
+    @OneToMany(mappedBy = "exerciseLog", cascade = PERSIST)
     @OrderBy("position ASC")
     private List<SetLog> setLogs = new ArrayList<>();
 
