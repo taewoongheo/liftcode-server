@@ -82,3 +82,8 @@ FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 �
 - [ ] 서버의 장비 카탈로그(`src/main/resources/equipment-catalog.json`)도 12 의 도구로 앱 카탈로그에서 만든다. 지금은 앱의 `equipment-catalog.ts` 에서 한 번 뽑아 넣었다.
 - [ ] 기본 헬스장을 동기화할 때, 선택된 헬스장을 지우면 `users.default_gym_id` 를 서비스에서 비운다(7 과 같은 문제).
 - [ ] 워밍업을 동기화할 때 사용자 기본값의 ID 를 정한다. 지금 계획(`id = user_id`, 초기화는 삭제)이면 지우고 다시 만든 기본값이 같은 ID 를 버전 0 으로 다시 써서, 오래된 변경이 버전 검사를 통과한다.
+
+### 14. 운동 기록을 동기화한다
+
+- [x] WORKOUT_LOG 를 운동과 세트를 담은 자원 하나로 만들었다(`docs/sync-push-workout-log.md`). 생성만 받고, 버전은 늘 0 이다. 사용자를 지우면 기록이 함께 지워진다.
+- [ ] 휴식일 완료를 REST_LOG 로 동기화한다. 지금은 클라이언트가 PROGRAM_RUN 의 `restCompletions` 로 보낸다.
