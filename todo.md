@@ -59,9 +59,9 @@
 
 ### 10. 삭제의 적용 순서를 정한다
 
-- [ ] 한 operation 의 변경을 적용하는 순서를 change kind 별로 나눈다.
+- [x] 한 operation 에서 부모 DELETE 가 먼저 지운 자식의 변경은 건너뛴다. 순서를 change kind 별로 나누면 초기화 뒤 같은 키로 다시 만드는 operation(DELETE 뒤 CREATE)이 unique 에 걸려서, 순서는 그대로 두었다.
 
-`SyncService` 는 `SyncResourceType` 선언 순서대로, 부모를 자식보다 먼저 적용한다. 프로그램 아이템은 DB 가 프로그램과 함께 지우므로(`ON DELETE CASCADE`) 프로그램 삭제는 FK 에 걸리지 않는다. 다만 한 operation 에 PROGRAM DELETE 와 그 프로그램의 PROGRAM_ITEM DELETE 가 함께 오면, 프로그램을 먼저 지운 뒤 아이템을 지우다 `DataIntegrityViolationException` 으로 500 이 난다. 워크아웃도 프로그램이나 아이템과 함께 지워지므로 PROGRAM DELETE 나 PROGRAM_ITEM DELETE 가 WORKOUT DELETE 와 함께 와도 같다. 지금 클라이언트는 프로그램을 지울 때 WORKOUT DELETE 를 함께 보내지만, 부모 DELETE 만 보내기로 했다(`SCHEMA_CHANGES.md`). 이제 이 조합은 클라이언트가 규칙을 어긴 경우이므로 500 대신 400 으로 거부할지 정한다. `USER` 도 선언은 맨 앞이지만 선택한 헬스장, 프로그램, 워크아웃을 참조하므로, USER 동기화를 붙일 때 순서를 다시 본다.
+`SyncService` 는 `SyncResourceType` 선언 순서대로, 부모를 자식보다 먼저 적용한다. 프로그램 아이템은 DB 가 프로그램과 함께 지우므로(`ON DELETE CASCADE`) 프로그램 삭제는 FK 에 걸리지 않는다. 다만 한 operation 에 PROGRAM DELETE 와 그 프로그램의 PROGRAM_ITEM DELETE 가 함께 오면, 프로그램을 먼저 지운 뒤 아이템을 지우다 `DataIntegrityViolationException` 으로 500 이 난다. 워크아웃도 프로그램이나 아이템과 함께 지워지므로 PROGRAM DELETE 나 PROGRAM_ITEM DELETE 가 WORKOUT DELETE 와 함께 와도 같다. 지금 클라이언트는 프로그램을 지울 때 WORKOUT DELETE 를 함께 보내지만, 부모 DELETE 만 보내기로 했다(`SCHEMA_CHANGES.md`). 이 조합은 이제 건너뛴다. `findConflicts` 가 apply 전에 자식이 있음을 확인했으므로, apply 할 때 없으면 같은 operation 의 부모 DELETE 가 지운 것이다. CREATE 는 apply 전에 부모가 있었는지(`StoredParents`)로 처음부터 없던 부모(400)와 구분한다. `USER` 도 선언은 맨 앞이지만 선택한 헬스장, 프로그램, 워크아웃을 참조하므로, USER 동기화를 붙일 때 순서를 다시 본다.
 
 ### 11. sortKey 가 겹친 push 를 어떻게 풀지 정한다
 

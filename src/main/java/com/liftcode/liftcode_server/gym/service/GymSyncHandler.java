@@ -15,6 +15,7 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
+import com.liftcode.liftcode_server.sync.service.StoredParents;
 import com.liftcode.liftcode_server.sync.service.SyncHandler;
 import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
 import com.liftcode.liftcode_server.user.domain.User;
@@ -23,9 +24,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -172,7 +175,7 @@ class GymSyncHandler implements SyncHandler {
     }
 
     @Override
-    public SyncChange apply(User user, ParsedChange change) {
+    public Optional<SyncChange> apply(User user, ParsedChange change, StoredParents storedParents) {
         switch (change) {
             case Creation creation -> {
                 PushChange pushChange = creation.pushChange();
@@ -183,12 +186,12 @@ class GymSyncHandler implements SyncHandler {
                 gym.replaceExerciseIds(parsedValues.exerciseIds());
                 gymRepository.save(gym);
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         gym.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toValues(parsedValues)));
             }
             case Update update -> {
                 PushChange pushChange = update.pushChange();
@@ -204,27 +207,32 @@ class GymSyncHandler implements SyncHandler {
                 // leaves it as it was.
                 gymRepository.flush();
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         gym.getVersion(),
-                        valuesReader.toChangedValues(storedValues, parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues)));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();
                 // The database deletes the gym's weight settings through ON DELETE CASCADE.
                 gymRepository.deleteById(pushChange.resourceId());
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         pushChange.baseVersion() + 1,
-                        null);
+                        null));
             }
             default -> throw new IllegalArgumentException("Not a gym change: " + change.pushChange().resourceType());
         }
+    }
+
+    @Override
+    public Set<UUID> findStoredIds(Collection<UUID> ids) {
+        return gymRepository.findAllById(ids).stream().map(Gym::getId).collect(Collectors.toSet());
     }
 
     @Override

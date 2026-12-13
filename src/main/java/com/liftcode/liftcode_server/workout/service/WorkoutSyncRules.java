@@ -337,6 +337,8 @@ class WorkoutSyncRules implements SyncRules {
 
         private final Map<UUID, Map<UUID, Slot>> exercisesByWorkout = new LinkedHashMap<>();
         private final Map<UUID, Map<UUID, SetAfter>> setsByExercise = new LinkedHashMap<>();
+        /** Sets that an earlier delete in the operation removed, with the group of a deleted first set. */
+        private final Set<UUID> removedSetIds = new HashSet<>();
 
         WorkoutsAfter(Touched touched) {
             for (WorkoutExercise exercise : touched.storedExercises()) {
@@ -371,24 +373,42 @@ class WorkoutSyncRules implements SyncRules {
             }
         }
 
-        /** Deleting the first set of a group also deletes the sets that point to it, as the database does. */
+        /**
+         * Deleting the first set of a group also deletes the sets that point to it, as the database does. A later
+         * change to a removed set, or a create under a removed first set, is skipped when it is applied, so it
+         * leaves the sets as they are.
+         */
         void apply(WorkoutSetChange change, UUID exerciseId) {
             UUID setId = change.pushChange().resourceId();
             Map<UUID, SetAfter> sets = setsByExercise.computeIfAbsent(exerciseId, id -> new LinkedHashMap<>());
             switch (change) {
                 case WorkoutSetChange.Creation creation -> {
                     var values = creation.parsedValues();
+                    if (values.parentWorkoutSetId() != null && removedSetIds.contains(values.parentWorkoutSetId())) {
+                        removedSetIds.add(setId);
+                        return;
+                    }
                     sets.put(setId, new SetAfter(setId, values.parentWorkoutSetId(), values.sortKey(),
                             values.setType(), values.targets()));
                 }
                 case WorkoutSetChange.Update update -> {
+                    if (removedSetIds.contains(setId)) {
+                        return;
+                    }
                     var values = update.parsedValues();
                     sets.put(setId, new SetAfter(setId, values.parentWorkoutSetId(), values.sortKey(),
                             values.setType(), values.targets()));
                 }
                 case WorkoutSetChange.Deletion deletion -> {
+                    removedSetIds.add(setId);
                     sets.remove(setId);
-                    sets.values().removeIf(set -> setId.equals(set.parentSetId()));
+                    sets.values().removeIf(set -> {
+                        boolean inGroup = setId.equals(set.parentSetId());
+                        if (inGroup) {
+                            removedSetIds.add(set.setId());
+                        }
+                        return inGroup;
+                    });
                 }
             }
         }

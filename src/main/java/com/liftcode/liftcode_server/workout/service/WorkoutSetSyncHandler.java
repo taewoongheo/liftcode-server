@@ -8,6 +8,8 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
+import com.liftcode.liftcode_server.sync.service.ResourceKey;
+import com.liftcode.liftcode_server.sync.service.StoredParents;
 import com.liftcode.liftcode_server.sync.service.SyncHandler;
 import com.liftcode.liftcode_server.sync.service.SyncService;
 import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
@@ -28,8 +30,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -175,11 +180,15 @@ class WorkoutSetSyncHandler implements SyncHandler {
     }
 
     @Override
-    public SyncChange apply(User user, ParsedChange change) {
+    public Optional<SyncChange> apply(User user, ParsedChange change, StoredParents storedParents) {
         switch (change) {
             case Creation creation -> {
                 PushChange pushChange = creation.pushChange();
                 CreationValues parsedValues = creation.parsedValues();
+                if (storedParents.isDeleted(WORKOUT_EXERCISE, parsedValues.workoutExerciseId(), workoutExerciseRepository)
+                        || storedParents.isDeleted(WORKOUT_SET, parsedValues.parentWorkoutSetId(), workoutSetRepository)) {
+                    return Optional.empty();
+                }
 
                 WorkoutExercise exercise = findOwnedExercise(user, parsedValues.workoutExerciseId());
                 WorkoutSet set = new WorkoutSet(
@@ -191,15 +200,19 @@ class WorkoutSetSyncHandler implements SyncHandler {
                         parsedValues.targets());
                 workoutSetRepository.save(set);
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         set.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toValues(parsedValues)));
             }
             case Update update -> {
                 PushChange pushChange = update.pushChange();
+                if (!workoutSetRepository.existsById(pushChange.resourceId())) {
+                    // findConflicts found it stored, so a parent deleted earlier in this operation took it.
+                    return Optional.empty();
+                }
                 UpdateValues parsedValues = update.parsedValues();
 
                 WorkoutSet set = workoutSetRepository.findById(pushChange.resourceId())
@@ -214,23 +227,27 @@ class WorkoutSetSyncHandler implements SyncHandler {
                 // The version is incremented at flush, and unchanged values leave it as it was.
                 workoutSetRepository.flush();
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         set.getVersion(),
-                        valuesReader.toChangedValues(storedValues, parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues)));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();
+                if (!workoutSetRepository.existsById(pushChange.resourceId())) {
+                    // findConflicts found it stored, so a parent deleted earlier in this operation took it.
+                    return Optional.empty();
+                }
                 workoutSetRepository.deleteById(pushChange.resourceId());
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         pushChange.baseVersion() + 1,
-                        null);
+                        null));
             }
             default -> throw new IllegalArgumentException(
                     "Not a workout set change: " + change.pushChange().resourceType());
@@ -258,6 +275,27 @@ class WorkoutSetSyncHandler implements SyncHandler {
         return workoutSetRepository.findById(parentSetId)
                 .orElseThrow(() -> new InvalidRequestException(
                         "Parent set not found, or sent after its child: " + parentSetId));
+    }
+
+    @Override
+    public List<ResourceKey> parentsOf(ParsedChange change) {
+        if (!(change instanceof Creation creation)) {
+            return List.of();
+        }
+        List<ResourceKey> parents = new ArrayList<>();
+        if (creation.parsedValues().workoutExerciseId() != null) {
+            parents.add(new ResourceKey(WORKOUT_EXERCISE, creation.parsedValues().workoutExerciseId()));
+        }
+        if (creation.parsedValues().parentWorkoutSetId() != null) {
+            parents.add(new ResourceKey(WORKOUT_SET, creation.parsedValues().parentWorkoutSetId()));
+        }
+        return parents;
+    }
+
+
+    @Override
+    public Set<UUID> findStoredIds(Collection<UUID> ids) {
+        return workoutSetRepository.findAllById(ids).stream().map(WorkoutSet::getId).collect(Collectors.toSet());
     }
 
     @Override

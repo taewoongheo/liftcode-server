@@ -7,7 +7,10 @@ import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.user.domain.User;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -31,8 +34,23 @@ public interface SyncHandler {
      */
     List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes);
 
-    /** Applies one change and returns the entry to record in the change log. */
-    SyncChange apply(User user, ParsedChange change);
+    /**
+     * Applies one change and returns the entry to record in the change log, or nothing when a parent deleted earlier
+     * in the same operation already took the resource with it. {@link #findConflicts} found an updated or deleted
+     * resource stored before the operation, so one that is missing now went with its parent. A create whose parent is
+     * missing now is skipped only when {@code storedParents} has that parent.
+     */
+    Optional<SyncChange> apply(User user, ParsedChange change, StoredParents storedParents);
+
+    /** The resources that a create is made under, which must be stored when it is applied. None by default. */
+    default List<ResourceKey> parentsOf(ParsedChange change) {
+        return List.of();
+    }
+
+    /** Returns which of the IDs name a stored resource of this type. A handler whose type is a parent answers it. */
+    default Set<UUID> findStoredIds(Collection<UUID> ids) {
+        return Set.of();
+    }
 
     /**
      * Returns the current state of each listed resource that the user still has.

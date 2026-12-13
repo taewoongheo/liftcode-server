@@ -18,6 +18,8 @@ import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
 import com.liftcode.liftcode_server.sync.dto.push.ResourceVersion;
 import com.liftcode.liftcode_server.sync.service.ParsedChange;
+import com.liftcode.liftcode_server.sync.service.ResourceKey;
+import com.liftcode.liftcode_server.sync.service.StoredParents;
 import com.liftcode.liftcode_server.sync.service.SyncHandler;
 import com.liftcode.liftcode_server.sync.service.SyncService;
 import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
@@ -26,8 +28,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -159,26 +164,33 @@ class ProgramItemSyncHandler implements SyncHandler {
     }
 
     @Override
-    public SyncChange apply(User user, ParsedChange change) {
+    public Optional<SyncChange> apply(User user, ParsedChange change, StoredParents storedParents) {
         switch (change) {
             case Creation creation -> {
                 PushChange pushChange = creation.pushChange();
                 CreationValues parsedValues = creation.parsedValues();
+                if (storedParents.isDeleted(PROGRAM, parsedValues.programId(), programRepository)) {
+                    return Optional.empty();
+                }
 
                 Program program = findOwnedProgram(user, parsedValues.programId());
 
                 ProgramItem item = programItemRepository.save(
                         new ProgramItem(pushChange.resourceId(), program, parsedValues.sortKey()));
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         item.getVersion(),
-                        valuesReader.toValues(parsedValues));
+                        valuesReader.toValues(parsedValues)));
             }
             case Update update -> {
                 PushChange pushChange = update.pushChange();
+                if (!programItemRepository.existsById(pushChange.resourceId())) {
+                    // findConflicts found it stored, so a parent deleted earlier in this operation took it.
+                    return Optional.empty();
+                }
                 UpdateValues parsedValues = update.parsedValues();
 
                 ProgramItem item = programItemRepository.findById(pushChange.resourceId())
@@ -190,23 +202,27 @@ class ProgramItemSyncHandler implements SyncHandler {
                 // The version is incremented at flush, and an unchanged key leaves it as it was.
                 programItemRepository.flush();
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         item.getVersion(),
-                        valuesReader.toChangedValues(storedValues, parsedValues));
+                        valuesReader.toChangedValues(storedValues, parsedValues)));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();
+                if (!programItemRepository.existsById(pushChange.resourceId())) {
+                    // findConflicts found it stored, so a parent deleted earlier in this operation took it.
+                    return Optional.empty();
+                }
                 programItemRepository.deleteById(pushChange.resourceId());
 
-                return new SyncChange(
+                return Optional.of(new SyncChange(
                         pushChange.resourceType(),
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         pushChange.baseVersion() + 1,
-                        null);
+                        null));
             }
             default -> throw new IllegalArgumentException(
                     "Not a program item change: " + change.pushChange().resourceType());
@@ -221,6 +237,19 @@ class ProgramItemSyncHandler implements SyncHandler {
             throw new InvalidRequestException("Resource belongs to another user: " + PROGRAM + " " + programId);
         }
         return program;
+    }
+
+    @Override
+    public List<ResourceKey> parentsOf(ParsedChange change) {
+        return change instanceof Creation creation
+                ? List.of(new ResourceKey(PROGRAM, creation.parsedValues().programId()))
+                : List.of();
+    }
+
+
+    @Override
+    public Set<UUID> findStoredIds(Collection<UUID> ids) {
+        return programItemRepository.findAllById(ids).stream().map(ProgramItem::getId).collect(Collectors.toSet());
     }
 
     @Override

@@ -5,6 +5,7 @@ import com.liftcode.liftcode_server.sync.domain.DeviceStateId;
 import com.liftcode.liftcode_server.sync.domain.SyncChangeLog;
 import com.liftcode.liftcode_server.sync.domain.SyncDeviceState;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
+import com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
 import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
 import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
@@ -279,9 +280,11 @@ public class SyncService {
 
     /** Applies an operation that has no conflict, and records its changes as one change log entry. */
     private PushResult apply(User user, UUID deviceId, PushOperation operation, List<ParsedChange> changes) {
+        StoredParents storedParents = findStoredParents(changes);
         List<SyncChange> syncChanges = new ArrayList<>();
         for (ParsedChange change : inApplyOrder(changes)) {
-            syncChanges.add(handlers.get(change.pushChange().resourceType()).apply(user, change));
+            handlers.get(change.pushChange().resourceType()).apply(user, change, storedParents)
+                    .ifPresent(syncChanges::add);
             // 변경마다 DB 에 쓴다. 한 번에 flush 하면 Hibernate 가 insert 를 delete 보다 먼저 실행해서, 앞에서 지운
             // 행의 정렬 키를 쓰는 생성이 유니크 제약에 걸린다.
             entityManager.flush();
@@ -296,6 +299,27 @@ public class SyncService {
                 syncChanges));
 
         return appliedResult(changeLog);
+    }
+
+    /**
+     * Finds which parents of the operation's creates are stored before it is applied. Only a delete can remove a
+     * parent while the operation is applied, so an operation without one needs no lookup.
+     */
+    private StoredParents findStoredParents(List<ParsedChange> changes) {
+        boolean deletes = changes.stream().anyMatch(change -> change.pushChange().changeKind() == SyncChangeKind.DELETE);
+        if (!deletes) {
+            return StoredParents.NONE;
+        }
+        Map<SyncResourceType, Set<UUID>> parentIds = new LinkedHashMap<>();
+        for (ParsedChange change : changes) {
+            for (ResourceKey parent : handlers.get(change.pushChange().resourceType()).parentsOf(change)) {
+                parentIds.computeIfAbsent(parent.resourceType(), type -> new HashSet<>()).add(parent.resourceId());
+            }
+        }
+        Set<ResourceKey> stored = new HashSet<>();
+        parentIds.forEach((type, ids) -> handlers.get(type).findStoredIds(ids)
+                .forEach(id -> stored.add(new ResourceKey(type, id))));
+        return new StoredParents(stored);
     }
 
     /**
