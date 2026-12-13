@@ -58,10 +58,17 @@ Each gym and equipment pair has at most one bar weight. Store it in the nullable
 
 ## Warmup schemes
 
-- Merge `warmup_default_settings` and `exercise_warmup_settings` into `warmup_schemes`. A user default uses the user's ID as its primary key and has a null `exercise_key`. Exercise overrides are unique per user and exercise.
-- Merge `warmup_default_steps` and `exercise_warmup_steps` into `warmup_steps`. Preserve each step's position, weight percentage, and optional rep count under its `scheme_id`. Saving edits replaces the scheme's ordered list.
+- Keep the user's default apart from exercise schemes, as the client does. `warmup_default_settings` and `warmup_default_steps` map to `warmup_default_schemes` and `warmup_default_steps`. `exercise_warmup_settings` and `exercise_warmup_steps` map to `warmup_schemes` and `warmup_steps`. Preserve each step's position, weight percentage, and optional rep count under its `scheme_id`. Saving edits replaces the scheme's ordered list.
+- Every scheme, the default too, has a random UUID (see "Row-level sync"). `warmup_schemes.exercise_key` is required and unique per user, and `warmup_default_schemes.user_id` is unique.
+- Sync an exercise scheme as `WARMUP_SCHEME`, with a `CREATE` of `{ "exerciseKey", "steps" }` and an `UPDATE` of `{ "steps" }`. Sync the default as `WARMUP_DEFAULT_SCHEME`, with `{ "steps" }` for both. These replace `exercise_warmup_steps` and `warmup_default_steps` (`docs/sync-push-warmup-scheme.md`).
+- A database created before this change kept the default in `warmup_schemes`, with a null `exercise_key` and the user's ID. `ddl-auto=update` creates the new tables, but it does not drop a table check or make a column required. No server path wrote warmup schemes before this change, so there are no rows to move:
 
-Reset a customization by deleting its scheme. Resolve an exercise override first, then the user's default, then the built-in 40% × 8, 60% × 5, and 80% × 3.
+  ```sql
+  ALTER TABLE warmup_schemes DROP CONSTRAINT warmup_default_uses_user_id;
+  ALTER TABLE warmup_schemes ALTER COLUMN exercise_key SET NOT NULL;
+  ```
+
+Reset a customization by deleting its scheme, instead of sending null steps. Resolve an exercise's scheme first, then the user's default, then the built-in 40% × 8, 60% × 5, and 80% × 3.
 
 ## Goals, body measurements and exercise notes
 
@@ -74,10 +81,12 @@ Reset a customization by deleting its scheme. Resolve an exercise override first
   ```
 - Keep the user's local `measured_on` date when syncing a body measurement. The server manages its audit timestamps separately from the time of measurement.
 - Send the user's selected distance unit explicitly. The server defaults to `KM` and a fresh client database defaults to `mi`.
+- Sync a goal as `GOAL` with `{ "goal" }`, the whole goal as the app writes it (`docs/sync-push-goal.md`). Sync the body profile as `USER_BODY_PROFILE` with `sex`, `birthYear`, `heightCm`, and `weightKg` instead of a nested `bodyProfile`, a measurement as `BODY_MEASUREMENT` with its five fields instead of a nested `measurement`, and the distance unit as `MEASUREMENT_SETTING` (`docs/sync-push-body.md`).
 
 ## Workout and statistics settings
 
 - Identify each rest timer override by a random UUID. The pairs `(user_id, category)` and `(user_id, exercise_id)` stay unique, and a create for a pair that already has an override gets `CONFLICT` on it (see "Row-level sync").
+- Sync the settings as `WORKOUT_SETTING`, `STATISTICS_SETTING` with `{ "favorites" }`, `REST_TIMER_CATEGORY_OVERRIDE` with `{ "category", "duration" }`, and `REST_TIMER_EXERCISE_OVERRIDE` with `{ "exerciseId", "duration" }`; an override's update sends `{ "duration" }` alone (`docs/sync-push-settings.md`).
 - Map client `exercise_key` to server `exercise_id` and `duration_seconds` to `duration`. Duration remains an integer number of seconds. Null clears an override and zero explicitly disables the wait.
 - Preserve SQL null for unconfigured statistics favorites and a JSON empty array for an explicitly empty selection.
 - Store the home selection in `users.program_id` or `users.workout_id`. A table check prevents both from being populated; both may be null before a selection. Update client storage and sync to use these references instead of `program_state.active_program_run_id`.
@@ -90,7 +99,16 @@ Reset a customization by deleting its scheme. Resolve an exercise override first
 - Pull returns operations in sequence order and, as before, `resources`: one current state for each resource those operations changed, except a child deleted along with its parent (see below). Each change carries the resource type, resource ID, change kind, resulting version, and the values the server applied. Apply the states in `resources`. Use the operations to acknowledge queued operations and to find the fields the server changed.
 - When a resource has unsent local changes, treat the keys of each pulled change's values as the fields the server changed. Remove the `logicalFields` expansion of nested payloads.
 - Record a row deletion only as a `DELETE` change in `sync_change_log`. There is no tombstone table. Pull reports a deleted resource from its `DELETE` change, with no `state`.
-- Every synced row has a random UUID resource ID, including rows that must be unique per key, such as exercise notes, rest timer overrides, and equipment configurations. A row that is one per user uses the user's ID. Do not derive an ID from a key: a row deleted and created again would get the same ID with its version back at 0, and a stale change sent for the deleted row would pass the version check. Instead, a create whose key another stored row already has gets `CONFLICT` on that row (see "Conflicts" below), and an operation that creates two rows with one key by itself is rejected with 400.
+- Every synced row has a random UUID resource ID, including rows that must be unique per key, such as exercise notes, rest timer overrides, warmup schemes, and equipment configurations, and rows that are one per user, such as the body profile and the workout, statistics, and measurement settings. Do not derive an ID from a key or use the user's ID: a row deleted and created again would get the same ID with its version back at 0, and a stale change sent for the deleted row would pass the version check. Instead, a create whose key another stored row already has gets `CONFLICT` on that row (see "Conflicts" below), and an operation that creates two rows with one key by itself is rejected with 400. For a row that is one per user, the key is the user. The client's settings tables keep a single local row with `id = 1`, so they need a column for the server resource ID.
+- `user_body_profiles`, `measurement_settings`, `workout_settings`, and `statistics_settings` used `user_id` as their primary key. They now have an `id` primary key and a unique `user_id`. `ddl-auto=update` cannot move a primary key, so rebuild a database created before this change, or migrate each table, keeping the user's ID as the resource ID of an existing row:
+
+  ```sql
+  ALTER TABLE workout_settings ADD COLUMN id uuid;
+  UPDATE workout_settings SET id = user_id;
+  ALTER TABLE workout_settings DROP CONSTRAINT workout_settings_pkey;
+  ALTER TABLE workout_settings ADD PRIMARY KEY (id);
+  ALTER TABLE workout_settings ADD UNIQUE (user_id);
+  ```
 - A workout exercise has a random UUID, as a program item does. A workout has each exercise once. A create or a swap that gives the workout an exercise that a stored exercise, not changed by the operation, already has gets `CONFLICT` on that exercise (see "Conflicts" below). An operation that adds the same exercise twice by itself is rejected with 400. A swap is an update of the exercise's `exerciseKey`, which keeps its ID and its sets, as the client already sends it. Send the set updates that the swap makes (`resetSetForExerciseSwap`) in the same operation, since the server checks the sets against the new exercise (`docs/sync-push-workout-exercise-update.md`).
 - Replace a workout exercise's `supersetWithNext` with `supersetWith`: `NEXT` on the front exercise of a superset, `PREVIOUS` on the back one, and `NONE` otherwise. Every change that links or unlinks a pair, including a move that splits a pair (`reindexWorkoutExercises`) and a delete of one exercise of a pair, sends `supersetWith` for both exercises in one operation. Before it applies an operation, the server checks the supersets of each workout as the operation would leave it: each `NEXT` is followed by a `PREVIOUS` and each `PREVIOUS` is preceded by a `NEXT`. An operation that breaks this gets `CONFLICT` on the other device's exercises (`docs/sync-push-workout-exercise-update.md`).
 - The server keeps a copy of the app's exercise catalog, with what each exercise measures, in `src/main/resources/exercise-catalog.json`. It rejects an exercise that is not in the copy with 400, and checks each set against its exercise as the operation would leave them, as the plan editor does (`areValidPlannedSets`): the set types the tracking type allows, and a reps range from 1 for an exercise that counts reps. `squat_bodyweight` may leave its reps empty in any training mode, since the server does not store the mode. Add a new exercise to the server's copy and deploy the server before the app is released; until then, a push with the new exercise fails with 400. The server keeps the equipment catalog the same way, with the weight methods each equipment supports, in `src/main/resources/equipment-catalog.json`.
