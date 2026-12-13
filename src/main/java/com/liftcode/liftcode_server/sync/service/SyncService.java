@@ -325,12 +325,14 @@ public class SyncService {
     /**
      * Orders the changes so that a parent is applied before the children that reference it, whatever order
      * the client sent them in. A handler can then find a parent created earlier in the same operation.
-     * {@link SyncResourceType} declares each parent type before its children. The sort is stable, so the
-     * changes of one type keep the order the client sent them in.
+     * {@link SyncResourceType} declares each parent type before its children. Within a type, deletes come first, so
+     * a row created in place of a deleted one, with its key or sort key, does not meet the deleted row in a unique
+     * constraint. The sort is stable, so the other changes of one type keep the order the client sent them in.
      */
     private static List<ParsedChange> inApplyOrder(List<ParsedChange> changes) {
         return changes.stream()
-                .sorted(Comparator.comparing(change -> change.pushChange().resourceType()))
+                .sorted(Comparator.comparing((ParsedChange change) -> change.pushChange().resourceType())
+                        .thenComparing(change -> change.pushChange().changeKind() != DELETE))
                 .toList();
     }
 

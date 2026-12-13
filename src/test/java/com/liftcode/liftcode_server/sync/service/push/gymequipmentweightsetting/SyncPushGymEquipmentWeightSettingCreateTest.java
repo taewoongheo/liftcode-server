@@ -152,6 +152,24 @@ class SyncPushGymEquipmentWeightSettingCreateTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("다시 만드는 설정을 초기화보다 먼저 보내도 지운 뒤에 만든다")
+    void createBeforeResetInOperation() {
+        User user = newUser();
+        UUID gymId = givenGym(user);
+        UUID firstId = givenWeightSetting(user, gymId, "barbell", barAndPlatesValues(20.0, List.of(20.0)));
+        UUID secondId = UUID.randomUUID();
+
+        PushResponse response = push(user,
+                weightSettingCreate(secondId, gymId, "barbell", barAndPlatesValues(15.0, List.of(10.0))),
+                weightSettingDelete(firstId, 0));
+        flushAndClear();
+
+        assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
+        assertThat(gymEquipmentWeightSettingRepository.findById(firstId)).isEmpty();
+        assertThat(findWeightSetting(secondId).getBarWeight()).isEqualTo(15.0);
+    }
+
+    @Test
     @DisplayName("다른 헬스장의 같은 장비 설정과는 겹치지 않는다")
     void createSameEquipmentInAnotherGym() {
         User user = newUser();
