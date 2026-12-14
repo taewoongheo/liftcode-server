@@ -43,7 +43,7 @@ The four keys are all set, or all null for a profile the user has not filled in.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `measuredAt` | ISO-8601 instant | When the user measured. |
+| `measuredAt` | ISO-8601 instant | When the user measured. The server keeps it to the microsecond and cuts finer digits, so the recorded change and a pull show the stored time. |
 | `measuredOn` | `YYYY-MM-DD` | The user's local date of the measurement. The server stores it as sent and does not derive it from `measuredAt`. |
 | `weightKg` | number or null | Greater than 0 and at most 1000. |
 | `bodyFatPercentage` | number or null | 0 to 100. |

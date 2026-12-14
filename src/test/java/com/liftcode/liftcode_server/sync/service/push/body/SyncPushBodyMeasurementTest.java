@@ -60,6 +60,28 @@ class SyncPushBodyMeasurementTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("측정 시각은 DB 처럼 마이크로초까지만 저장하고 기록해, 같은 시각을 다시 보내면 버전이 그대로다")
+    void cutMeasuredAtToMicroseconds() {
+        User user = newUser();
+        UUID measurementId = UUID.randomUUID();
+        Map<String, Object> values = measurementValues(72.5, null, null);
+        values.put("measuredAt", "2026-12-12T10:00:00.123456789Z");
+
+        PushResponse created = push(user, measurementCreate(measurementId, values));
+        flushAndClear();
+        PushResponse updated = push(user, new PushChange(BODY_MEASUREMENT, measurementId, UPDATE, 0, values));
+        flushAndClear();
+
+        Instant micros = Instant.parse("2026-12-12T10:00:00.123456Z");
+        BodyMeasurement measurement = measurementRepository.findById(measurementId).orElseThrow();
+        assertThat(measurement.getMeasuredAt()).isEqualTo(micros);
+        assertThat(measurement.getVersion()).isZero();
+        assertThat(loggedChanges(created).get(0).values()).containsEntry("measuredAt", "2026-12-12T10:00:00.123456Z");
+        assertThat(loggedChanges(updated)).containsExactly(
+                new SyncChange(BODY_MEASUREMENT, measurementId, UPDATE, 0, Map.of()));
+    }
+
+    @Test
     @DisplayName("같은 날 여러 측정을 만들 수 있다")
     void createSeveralMeasurementsOnOneDay() {
         User user = newUser();
