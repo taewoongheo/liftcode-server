@@ -49,7 +49,7 @@ The app keeps at most one goal open, without an `endedAt`. Two devices that each
 2. Reject the request with 400 if `baseVersion` is set on a create or missing on an update or delete, a delete has values, `goal` is missing or not an object, or its `conditions` is not a list of 1 to 20 entries.
 3. For a create, if the goal exists, reject the request with 400 when it belongs to another user, and otherwise respond with `CONFLICT` and its version.
 4. For an update or delete, reject the request with 400 if the goal does not exist or belongs to another user. If `baseVersion` differs from the goal's version, respond with `CONFLICT` and its version.
-5. Save the goal. A create starts at version 0 and records `goal`. An update increases the version by 1 and records `goal` only when the goal differs from the stored one as JSON, whatever the order of its keys. A delete records `DELETE` with version `baseVersion + 1`.
+5. Save the goal. A create starts at version 0 and records `goal`. An update increases the version by 1 and records `goal` only when the goal differs from the stored one as JSON, whatever the order of its keys or the form of its numbers: `1.0E7`, `10000000`, and `10000000.0` are the same value. An unchanged goal keeps its version and records no values. A delete records `DELETE` with version `baseVersion + 1`.
 
 ## Pull
 

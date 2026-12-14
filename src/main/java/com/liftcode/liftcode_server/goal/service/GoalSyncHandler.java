@@ -21,9 +21,11 @@ import com.liftcode.liftcode_server.user.domain.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,6 +50,10 @@ class GoalSyncHandler implements SyncHandler {
 
     private static final int MAX_CONDITIONS = 20;
     private static final TypeReference<Map<String, Object>> GOAL_TYPE = new TypeReference<>() {};
+    /** Compares two JSON numbers by value, whatever their form, and any other two values as they are. */
+    private static final Comparator<JsonNode> NUMBERS_BY_VALUE = (a, b) -> a.isNumber() && b.isNumber()
+            ? a.decimalValue().compareTo(b.decimalValue())
+            : a.equals(b) ? 0 : 1;
 
     private final GoalRepository goalRepository;
     private final SyncValuesReader valuesReader;
@@ -161,9 +167,9 @@ class GoalSyncHandler implements SyncHandler {
                 Goal goal = goalRepository.findById(pushChange.resourceId())
                         .orElseThrow(() -> new InvalidRequestException("Goal not found: " + pushChange.resourceId()));
                 Values storedValues = new Values(goalOf(goal));
-                // The database returns the JSON in its own format, which differs from the server's as a string, so an
-                // unchanged goal is left alone to keep the version.
-                if (!storedValues.equals(parsedValues)) {
+                // An unchanged goal is left alone to keep the version.
+                boolean changed = !isSameGoal(goal, parsedValues.goal());
+                if (changed) {
                     goal.changeGoalJson(jsonMapper.writeValueAsString(parsedValues.goal()));
                 }
                 // The version is incremented at flush.
@@ -174,7 +180,7 @@ class GoalSyncHandler implements SyncHandler {
                         pushChange.resourceId(),
                         pushChange.changeKind(),
                         goal.getVersion(),
-                        valuesReader.toChangedValues(storedValues, parsedValues)));
+                        changed ? valuesReader.toChangedValues(storedValues, parsedValues) : Map.of()));
             }
             case Deletion deletion -> {
                 PushChange pushChange = deletion.pushChange();
@@ -204,6 +210,15 @@ class GoalSyncHandler implements SyncHandler {
 
     private Map<String, Object> goalOf(Goal goal) {
         return jsonMapper.readValue(goal.getGoalJson(), GOAL_TYPE);
+    }
+
+    /**
+     * Whether the stored goal and the pushed one are the same JSON value. The database returns the JSON in its own
+     * format, so the strings cannot be compared. Numbers compare by value: the server writes the double 10,000,000 as
+     * {@code 1.0E7}, which the database returns as {@code 10000000} and Jackson then reads as an integer.
+     */
+    private boolean isSameGoal(Goal goal, Map<String, Object> pushedGoal) {
+        return jsonMapper.readTree(goal.getGoalJson()).equals(NUMBERS_BY_VALUE, jsonMapper.valueToTree(pushedGoal));
     }
 
     private static void requireOwnedBy(Goal goal, User user) {

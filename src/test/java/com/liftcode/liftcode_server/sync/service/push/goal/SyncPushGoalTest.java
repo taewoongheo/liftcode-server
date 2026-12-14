@@ -91,6 +91,25 @@ class SyncPushGoalTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("숫자는 값으로 비교해, DB 가 1.0E7 을 10000000 으로 돌려줘도 같은 목표면 버전을 올리지 않는다")
+    void updateWithSameLargeDouble() {
+        User user = newUser();
+        UUID goalId = UUID.randomUUID();
+        Map<String, Object> condition = new LinkedHashMap<>(condition(100));
+        condition.put("value", 10000000.0);
+        Map<String, Object> goal = goal(100);
+        goal.put("conditions", List.of(condition));
+        push(user, goalCreate(goalId, goal));
+        flushAndClear();
+
+        PushResponse response = push(user, new PushChange(GOAL, goalId, UPDATE, 0, Map.of("goal", goal)));
+        flushAndClear();
+
+        assertThat(goalRepository.findById(goalId).orElseThrow().getVersion()).isZero();
+        assertThat(loggedChanges(response)).containsExactly(new SyncChange(GOAL, goalId, UPDATE, 0, Map.of()));
+    }
+
+    @Test
     @DisplayName("목표를 지운다")
     void deleteGoal() {
         User user = newUser();
