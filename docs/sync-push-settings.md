@@ -41,7 +41,7 @@ These resources use the same endpoint and request shape as other resources: `POS
 |---|---|---|
 | `category` | `COMPOUND_UPPER`, `COMPOUND_LOWER`, `ISOLATION_UPPER`, `ISOLATION_LOWER`, `CORE` or `BODYWEIGHT` | The category of a category override. It cannot change, so an update does not send it. |
 | `exerciseId` | string | The exercise of an exercise override. It must be in the server's catalog. It cannot change, so an update does not send it. |
-| `duration` | integer or null | The rest time in seconds, 0 or more. Zero turns the wait off. Null clears the override and keeps it; a delete removes it. |
+| `duration` | integer or null | The rest time in whole seconds, 0 or more. A number with a fraction, such as `-0.5` or `90.7`, is rejected rather than cut. Zero turns the wait off. Null clears the override and keeps it; a delete removes it. |
 
 ## One setting per user, one override per key
 
@@ -52,7 +52,7 @@ A user has at most one workout setting, one statistics setting, one override for
 ## Server processing
 
 1. If the operation ID was already applied, return the stored result.
-2. Reject the request with 400 if `baseVersion` is set on a create or missing on an update or delete, a delete has values, a key is missing or unknown, a value is null where it may not be, a favorite or exercise is invalid, or a duration is negative.
+2. Reject the request with 400 if `baseVersion` is set on a create or missing on an update or delete, a delete has values, a key is missing or unknown, a value is null where it may not be, a favorite or exercise is invalid, or a duration is negative or has a fraction.
 3. For a create, if the ID exists, reject the request with 400 when it belongs to another user, and otherwise respond with `CONFLICT` and its version.
 4. For an update or delete, reject the request with 400 if the resource does not exist or belongs to another user. If `baseVersion` differs from its version, respond with `CONFLICT` and its version.
 5. Respond with `CONFLICT` if the user has a stored resource with a created one's key, as described above.

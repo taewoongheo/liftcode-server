@@ -22,6 +22,8 @@ import java.util.stream.Collectors;
  * Rejects unknown keys and values of the wrong type with an {@link InvalidRequestException}.
  * Jackson coerces some values of another JSON type, such as the number 123 into the string "123",
  * so the change log records the converted record rather than the sent values.
+ * A number with a fraction, such as -0.5, is rejected for an integer field: Jackson would otherwise cut it toward
+ * zero, and a value the field's check rejects, such as a negative duration, would pass as 0.
  * <p>
  * A create and an update both send every field, so a missing field is an error and a null field means
  * the field is empty. An update records only the fields it changed, so a pull can tell which fields changed.
@@ -37,6 +39,7 @@ public class SyncValuesReader {
         this.mapper = jsonMapper.rebuild()
                 .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .disable(DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES)
+                .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
                 .build();
     }
 

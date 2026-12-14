@@ -148,6 +148,19 @@ class SyncPushRestTimerOverrideTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("소수 시간은 0 쪽으로 잘라 저장하지 않고 요청을 거부한다")
+    void rejectFractionalDuration() {
+        User user = newUser();
+
+        assertThatThrownBy(() -> push(user, categoryCreate(UUID.randomUUID(), "CORE", -0.5)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("duration");
+        assertThatThrownBy(() -> push(user, categoryCreate(UUID.randomUUID(), "CORE", 90.7)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("duration");
+    }
+
+    @Test
     @DisplayName("운동 오버라이드를 만들고 고친다")
     void createAndUpdateExerciseOverride() {
         User user = newUser();
@@ -217,7 +230,7 @@ class SyncPushRestTimerOverrideTest extends SyncPushTestSupport {
                                 new RestTimerExerciseOverrideState("plank", null)));
     }
 
-    private static PushChange categoryCreate(UUID overrideId, String category, @Nullable Integer duration) {
+    private static PushChange categoryCreate(UUID overrideId, String category, @Nullable Number duration) {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("category", category);
         values.put("duration", duration);
