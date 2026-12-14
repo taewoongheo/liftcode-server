@@ -81,9 +81,15 @@ FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 �
 - [x] GYM 과 GYM_EQUIPMENT_WEIGHT_SETTING 을 따로 자원으로 만들었다(`docs/sync-push-gym.md`, `docs/sync-push-gym-equipment-weight-setting.md`). 모든 자원이 무작위 ID 를 쓰고, 키가 겹치면 CONFLICT 로 응답한다. 운동 노트도 이 방식으로 바꿨다.
 - [ ] 서버의 장비 카탈로그(`src/main/resources/equipment-catalog.json`)도 12 의 도구로 앱 카탈로그에서 만든다. 지금은 앱의 `equipment-catalog.ts` 에서 한 번 뽑아 넣었다.
 - [ ] 기본 헬스장을 동기화할 때, 선택된 헬스장을 지우면 `users.default_gym_id` 를 서비스에서 비운다(7 과 같은 문제).
-- [ ] 워밍업을 동기화할 때 사용자 기본값의 ID 를 정한다. 지금 계획(`id = user_id`, 초기화는 삭제)이면 지우고 다시 만든 기본값이 같은 ID 를 버전 0 으로 다시 써서, 오래된 변경이 버전 검사를 통과한다.
+- [x] 워밍업을 동기화할 때 사용자 기본값의 ID 를 정한다. 기본값도 무작위 ID 를 쓰고, 사용자당 하나는 충돌 검사와 DB unique 로 지킨다(15). `id = user_id` 에 초기화를 삭제로 하면 지우고 다시 만든 기본값이 같은 ID 를 버전 0 으로 다시 써서, 오래된 변경이 버전 검사를 통과한다.
 
 ### 14. 운동 기록을 동기화한다
 
 - [x] WORKOUT_LOG 를 운동과 세트를 담은 자원 하나로 만들었다(`docs/sync-push-workout-log.md`). 생성만 받고, 버전은 늘 0 이다. 사용자를 지우면 기록이 함께 지워진다.
 - [ ] 휴식일 완료를 REST_LOG 로 동기화한다. 지금은 클라이언트가 PROGRAM_RUN 의 `restCompletions` 로 보내는데, 서버에는 PROGRAM_RUN 이 없어 거절한다.
+
+### 15. 워밍업, 신체, 목표, 설정을 동기화한다
+
+- [x] WARMUP_SCHEME, WARMUP_DEFAULT_SCHEME, USER_BODY_PROFILE, BODY_MEASUREMENT, MEASUREMENT_SETTING, GOAL, WORKOUT_SETTING, STATISTICS_SETTING, REST_TIMER_CATEGORY_OVERRIDE, REST_TIMER_EXERCISE_OVERRIDE 의 생성, 수정, 삭제를 만들었다(`docs/sync-push-warmup-scheme.md`, `sync-push-body.md`, `sync-push-goal.md`, `sync-push-settings.md`).
+
+결정적 ID 를 모두 없앴다. 사용자당 하나인 행(신체 프로필, 측정·운동·통계 설정)도 `user_id` 를 PK 로 쓰지 않고 무작위 ID 와 unique `user_id` 를 쓴다. "한 행만"은 `UniqueKeyConflicts` 로 생성할 때 검사해서, 늦게 올린 기기가 CONFLICT 를 받는다. 워밍업 기본값은 처음에 `warmup_schemes` 에 `exercise_key` null 로 함께 두었지만, null 끼리는 unique 가 막지 못해 클라이언트처럼 `warmup_default_schemes`(unique `user_id`)로 떼고 `WARMUP_DEFAULT_SCHEME` 으로 동기화한다. 이제 "한 행만"은 모두 DB unique 도 함께 지킨다.

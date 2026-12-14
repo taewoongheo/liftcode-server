@@ -13,6 +13,10 @@ import org.hibernate.annotations.ColumnDefault;
 
 import java.util.UUID;
 
+/**
+ * A user's measurement units. A user has at most one. The setting has a random ID, as other synced rows do, and sync
+ * checks that the user has no other setting when one is created.
+ */
 @Entity
 @Table(name = "measurement_settings")
 @Getter
@@ -22,9 +26,8 @@ public class MeasurementSetting extends VersionedEntity {
     @Id
     private UUID id;
 
-    @MapsId
     @OneToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "user_id")
+    @JoinColumn(name = "user_id", nullable = false, unique = true, updatable = false)
     @OnDelete(action = OnDeleteAction.CASCADE)
     private User user;
 
@@ -33,13 +36,13 @@ public class MeasurementSetting extends VersionedEntity {
     @ColumnDefault("'KM'")
     private DistanceUnit distanceUnit;
 
-    public MeasurementSetting(User user) {
-        this(user, DistanceUnit.KM);
+    public MeasurementSetting(@NonNull UUID id, @NonNull User user, @NonNull DistanceUnit distanceUnit) {
+        this.id = id;
+        this.user = user;
+        this.distanceUnit = distanceUnit;
     }
 
-    public MeasurementSetting(@NonNull User user, @NonNull DistanceUnit distanceUnit) {
-        this.id = user.getId();
-        this.user = user;
+    public void changeDistanceUnit(@NonNull DistanceUnit distanceUnit) {
         this.distanceUnit = distanceUnit;
     }
 

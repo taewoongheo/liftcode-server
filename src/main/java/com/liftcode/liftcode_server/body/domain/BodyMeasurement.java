@@ -50,6 +50,12 @@ public class BodyMeasurement extends VersionedEntity {
                            Double weightKg, Double bodyFatPercentage, Double skeletalMuscleMassKg) {
         this.id = id;
         this.user = user;
+        change(measuredAt, measuredOn, weightKg, bodyFatPercentage, skeletalMuscleMassKg);
+    }
+
+    /** Replaces every field. At least one of the values must be set. */
+    public void change(@NonNull Instant measuredAt, @NonNull LocalDate measuredOn,
+                       Double weightKg, Double bodyFatPercentage, Double skeletalMuscleMassKg) {
         this.measuredAt = measuredAt;
         this.measuredOn = measuredOn;
         this.weightKg = weightKg;
