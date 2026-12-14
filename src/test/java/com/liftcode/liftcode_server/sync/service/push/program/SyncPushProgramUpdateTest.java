@@ -69,6 +69,26 @@ class SyncPushProgramUpdateTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("progressStartedAt 은 DB 처럼 마이크로초까지만 저장하고 기록해, 같은 시각을 다시 보내면 버전이 그대로다")
+    void cutProgressStartedAtToMicroseconds() {
+        User user = newUser();
+        UUID programId = givenProgram(user, "Original");
+        Map<String, Object> values = Map.of("name", "Original", "progressStartedAt", "2026-12-01T09:00:00.123456789Z");
+
+        PushResponse changed = push(user, programUpdate(programId, 0, values));
+        flushAndClear();
+        PushResponse resent = push(user, programUpdate(programId, 1, values));
+        flushAndClear();
+
+        Program program = findProgram(programId);
+        assertThat(program.getProgressStartedAt()).isEqualTo(Instant.parse("2026-12-01T09:00:00.123456Z"));
+        assertThat(program.getVersion()).isEqualTo(1);
+        assertThat(loggedChanges(changed)).containsExactly(new SyncChange(PROGRAM, programId, UPDATE, 1,
+                Map.of("progressStartedAt", "2026-12-01T09:00:00.123456Z")));
+        assertThat(loggedChanges(resent)).containsExactly(new SyncChange(PROGRAM, programId, UPDATE, 1, Map.of()));
+    }
+
+    @Test
     @DisplayName("앞뒤 공백을 빼고 50자인 이름은 앞뒤 공백 없이 저장한다")
     void acceptNameOfMaxLengthWithSurroundingSpaces() {
         User user = newUser();

@@ -40,7 +40,7 @@ Updates use the same endpoint and request shape as creates: `POST /sync/{userId}
 | Key | Type | Meaning |
 |---|---|---|
 | `name` | string | The program's name. The user renames the program by changing it. |
-| `progressStartedAt` | ISO-8601 instant | When the program's progress started. The user restarts the program by changing it. |
+| `progressStartedAt` | ISO-8601 instant | When the program's progress started. The user restarts the program by changing it. The server keeps it to the microsecond and cuts finer digits, so the recorded change and a pull show the stored time. |
 
 An update sends every field, as a create does, with the current value of each field it does not change (see "Row-level sync" in `SCHEMA_CHANGES.md`). A missing field is an error, not "unchanged". The server rejects the request with 400 when:
 
