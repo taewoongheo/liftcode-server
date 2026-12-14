@@ -118,6 +118,19 @@ class SyncPushWarmupSchemeTest extends SyncPushTestSupport {
     }
 
     @Test
+    @DisplayName("저장된 스킴을 고치면서 같은 운동의 스킴을 또 만들면, 클라가 이미 본 스킴과 겹치므로 요청을 거부한다")
+    void rejectUpdateAndCreateForOneExercise() {
+        User user = newUser();
+        UUID storedId = givenScheme(user, "plank");
+
+        assertThatThrownBy(() -> push(user,
+                schemeUpdate(storedId, 0, List.of(step(50, 6))),
+                schemeCreate(UUID.randomUUID(), "plank", List.of(step(60, 5)))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("More than one warmup scheme for exercise plank");
+    }
+
+    @Test
     @DisplayName("기본값이 있어도 운동별 스킴을, 운동별 스킴이 있어도 기본값을 만든다")
     void defaultAndExerciseSchemesDoNotConflict() {
         User user = newUser();
