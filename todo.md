@@ -1,0 +1,89 @@
+# TODO
+
+## PR #5
+
+### 1. 반영한 리뷰 스레드를 resolve 한다
+
+- [ ] 동시 재시도(사용자별 락), 지원하지 않는 변경 거부, 검증 실패 400, `/join` 의 null 이름 400 스레드를 resolve 한다.
+- [ ] `User.setDefaultGym` 스레드는 메서드를 지웠다고 답하고 resolve 한다. 기본 헬스장 설정은 나중에 구현한다.
+
+## 이후
+
+### 2. `ErrorCode` 를 세분화한다
+
+- [ ] 예외 처리를 공부한 뒤(`study/05-spring-exception-handling.md`), 클라이언트가 다르게 행동해야 하는 상황마다 코드를 나눈다.
+
+지금은 4xx 가 모두 `INVALID_REQUEST`, 5xx 가 모두 `INTERNAL_ERROR` 라서 `code` 가 상태 코드 이상의 정보를 주지 못한다. 예를 들어 지원하지 않는 변경은 서버가 업데이트되면 성공할 수 있어 클라이언트가 operation 을 보관해야 하고, 값이 잘못된 요청은 다시 보내도 실패하므로 클라이언트 버그로 보고해야 한다. 지금은 둘 다 400 과 `INVALID_REQUEST` 다. `ProblemDetail` 로 바꿀지도 이때 정한다.
+
+### 3. 사용자 없음의 상태 코드를 정한다
+
+- [ ] 인증을 붙일 때 사용자가 없으면 401 과 404 중 무엇으로 응답할지 정한다.
+
+지금은 `SyncService.push` 가 `IllegalStateException` 을 던져 500 이 된다.
+
+### 4. 오래된 HTML 명세를 고친다
+
+- [ ] `docs/sync-push-program-workout-create.html` 을 지금 규칙에 맞춘다.
+
+생성 요청의 `baseVersion` 을 0 으로, 첫 버전을 1 로 설명한다. 지금은 생성 요청의 `baseVersion` 이 null 이고 첫 버전은 0 이다.
+
+### 5. 현재 값과 같은 값으로 UPDATE 하면 어떻게 할지 정한다
+
+- [ ] 거부할지, 버전을 강제로 올릴지, 지금처럼 둘지 정한다.
+
+`{"name": "Original"}` 처럼 현재 값과 같은 값을 보내면 Hibernate 가 변경을 감지하지 못해 버전이 오르지 않는다. 그런데 change log 에는 같은 버전의 UPDATE 가 남는다.
+
+### 6. 클라이언트가 재시작을 Program UPDATE 로 보내게 한다
+
+- [ ] 재시작할 때 `progressStartedAt` 만 담은 PROGRAM UPDATE 를 보내도록 클라이언트를 바꾼다.
+
+지금 클라이언트(`../LiftCode/src/domains/program/schedule/restart-program.ts`)는 재시작을 `program_run` CREATE, 이전 run 의 `endedAt` UPDATE, `program_state` UPDATE 세 변경으로 보낸다. 서버에는 `program_runs` 가 없고 `programs.progress_started_at` 하나로 표현한다. 활성 프로그램 지정(`users.program_id`)의 동기화 방식도 따로 정해야 한다(7번).
+
+### 7. 선택된 프로그램을 지울 때 선택을 비운다
+
+- [ ] 프로그램 선택을 동기화할 때, 선택된 프로그램을 지우면 `users.program_id` 를 어떻게 비울지 정한다.
+
+`users.program_id` 는 `ON DELETE` 동작이 없는 FK 라서 선택된 프로그램을 지우면 FK 위반으로 500 이 난다. 지금은 선택을 설정하는 코드가 없어 생기지 않는다. 서비스에서 비우는 방법과 `ON DELETE SET NULL` 이 있다. `ON DELETE SET NULL` 은 DB 가 행을 바꾸므로 User 의 버전이 오르지 않는다. `User.defaultGym` 의 TODO 가 서비스에서 비우기로 한 것도 같은 이유다. 선택된 워크아웃(`users.workoutId`)도 같은 FK 라서, 그 워크아웃이 프로그램과 함께 DB cascade 로 지워지면 500 이 난다.
+
+### 8. 삭제된 ID 로 다시 CREATE 하면 어떻게 할지 정한다
+
+- [ ] 거부할지(400 또는 CONFLICT), 지금처럼 다시 만들지 정한다.
+
+삭제는 툼스톤을 남기지 않아 행이 사라지므로, 같은 ID 로 CREATE 가 오면 새 프로그램으로 반영된다. change log 에는 이미 더 높은 버전의 DELETE 가 있는데 다시 만든 프로그램은 버전 0 에서 시작해 버전이 거꾸로 간다. 클라이언트는 무작위 UUID 를 쓰므로 클라이언트 버그일 때만 생긴다. 막으려면 "이 ID 가 삭제된 적 있는가"를 change log 에서 찾아야 하는데, 변경 목록이 JSON 컬럼이라 인덱스로 찾기 어렵고 change log 를 지운 뒤에는 기록도 남지 않는다 (`docs/sync-push-program-workout-create.html`).
+
+### 9. change log 를 정리할 기준을 정한다
+
+- [ ] change log 를 지울 때 어떤 항목까지 지울지, 뒤처진 기기를 어떻게 처리할지 정한다.
+
+활성 기기가 모두 받은 항목만 지우고, 그보다 뒤처진 기기는 initial sync 로 스냅샷을 다시 받게 한다. 기기마다 받은 지점은 pull 이 `sync_device_states.last_pulled_sequence` 에 기록하고, `last_seen_at` 으로 오래 쓰지 않은 기기를 기준에서 뺀다. Supabase 는 최근 90일 안에 활동한 기기만 기준으로 삼았다. 정리하면 pull 의 "커서가 마지막 sequence 보다 앞선다" 검사가 틀려진다. 지금은 남은 로그의 `max(sequence)` 와 비교하므로, 로그를 모두 지운 사용자는 0 이 되어 정상 커서를 거부한다. 정리할 때 사용자의 마지막 sequence 를 따로 기록해야 한다.
+
+### 10. 삭제의 적용 순서를 정한다
+
+- [x] 한 operation 에서 부모 DELETE 가 먼저 지운 자식의 변경은 건너뛴다. 순서를 change kind 별로 나누면 초기화 뒤 같은 키로 다시 만드는 operation(DELETE 뒤 CREATE)이 unique 에 걸려서, 순서는 그대로 두었다.
+
+`SyncService` 는 `SyncResourceType` 선언 순서대로, 부모를 자식보다 먼저 적용한다. 프로그램 아이템은 DB 가 프로그램과 함께 지우므로(`ON DELETE CASCADE`) 프로그램 삭제는 FK 에 걸리지 않는다. 다만 한 operation 에 PROGRAM DELETE 와 그 프로그램의 PROGRAM_ITEM DELETE 가 함께 오면, 프로그램을 먼저 지운 뒤 아이템을 지우다 `DataIntegrityViolationException` 으로 500 이 난다. 워크아웃도 프로그램이나 아이템과 함께 지워지므로 PROGRAM DELETE 나 PROGRAM_ITEM DELETE 가 WORKOUT DELETE 와 함께 와도 같다. 지금 클라이언트는 프로그램을 지울 때 WORKOUT DELETE 를 함께 보내지만, 부모 DELETE 만 보내기로 했다(`SCHEMA_CHANGES.md`). 이 조합은 이제 건너뛴다. `findConflicts` 가 apply 전에 자식이 있음을 확인했으므로, apply 할 때 없으면 같은 operation 의 부모 DELETE 가 지운 것이다. CREATE 는 apply 전에 부모가 있었는지(`StoredParents`)로 처음부터 없던 부모(400)와 구분한다. `USER` 도 선언은 맨 앞이지만 선택한 헬스장, 프로그램, 워크아웃을 참조하므로, USER 동기화를 붙일 때 순서를 다시 본다.
+
+### 11. sortKey 가 겹친 push 를 어떻게 풀지 정한다
+
+- [x] 실제로 겹침이 생기면, 400 대신 다른 처리가 필요한지 정한다.
+
+다른 기기가 먼저 쓴 sortKey 와 겹치면 그 키를 가진 자원에 CONFLICT 로 응답하고, 그 operation 은 아무것도 적용하지 않는다. 클라이언트는 pull 해서 합칠 때 키를 새로 만들어야 한다(`SCHEMA_CHANGES.md` 의 "Conflicts"). 한 operation 안에서 스스로 겹치면 여전히 400 이다.
+
+### 12. 워크아웃을 동기화한다
+
+- [x] WORKOUT_SET 을 자원으로 만든다. WORKOUT 의 생성, 이름 수정, 삭제(`docs/sync-push-workout-create.md`, `sync-push-workout-update.md`, `sync-push-workout-delete.md`), WORKOUT_EXERCISE 의 생성, 수정, 삭제(`docs/sync-push-workout-exercise-create.md`, `-update.md`, `-delete.md`), WORKOUT_SET 의 생성, 수정, 삭제(`docs/sync-push-workout-set-create.md`, `-update.md`, `-delete.md`)를 만들었다.
+- [ ] 서버의 운동 카탈로그(`src/main/resources/exercise-catalog.json`)를 앱 카탈로그에서 만드는 도구를 둔다. 지금은 앱의 `exerciseDefinitions` 와 `getExerciseTrackingType` 으로 한 번 뽑아 넣었다. 앱에 운동을 추가하면 서버를 먼저 배포해야 한다.
+
+FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 워크아웃을 모르므로 PROGRAM_ITEM 에는 `workoutId` 가 없고, 휴식일은 워크아웃 행이 없는 아이템이다. 프로그램을 지우면 아이템, 워크아웃, 운동, 세트가 DB cascade 로 함께 지워진다. 워크아웃은 적용할 때 자기 아이템을 확인하므로, `SyncResourceType` 에서 `WORKOUT`, `WORKOUT_EXERCISE`, `WORKOUT_SET` 을 `PROGRAM_ITEM` 뒤로 옮겼다. 단일 워크아웃은 아직 다루지 않는다. 허용할 때 `program_item_id` 의 not null 을 풀거나 단일 워크아웃을 감싸는 프로그램을 둔다.
+
+### 13. 헬스장을 동기화한다
+
+- [x] GYM 과 GYM_EQUIPMENT_WEIGHT_SETTING 을 따로 자원으로 만들었다(`docs/sync-push-gym.md`, `docs/sync-push-gym-equipment-weight-setting.md`). 모든 자원이 무작위 ID 를 쓰고, 키가 겹치면 CONFLICT 로 응답한다. 운동 노트도 이 방식으로 바꿨다.
+- [ ] 서버의 장비 카탈로그(`src/main/resources/equipment-catalog.json`)도 12 의 도구로 앱 카탈로그에서 만든다. 지금은 앱의 `equipment-catalog.ts` 에서 한 번 뽑아 넣었다.
+- [ ] 기본 헬스장을 동기화할 때, 선택된 헬스장을 지우면 `users.default_gym_id` 를 서비스에서 비운다(7 과 같은 문제).
+- [ ] 워밍업을 동기화할 때 사용자 기본값의 ID 를 정한다. 지금 계획(`id = user_id`, 초기화는 삭제)이면 지우고 다시 만든 기본값이 같은 ID 를 버전 0 으로 다시 써서, 오래된 변경이 버전 검사를 통과한다.
+
+### 14. 운동 기록을 동기화한다
+
+- [x] WORKOUT_LOG 를 운동과 세트를 담은 자원 하나로 만들었다(`docs/sync-push-workout-log.md`). 생성만 받고, 버전은 늘 0 이다. 사용자를 지우면 기록이 함께 지워진다.
+- [ ] 휴식일 완료를 REST_LOG 로 동기화한다. 지금은 클라이언트가 PROGRAM_RUN 의 `restCompletions` 로 보내는데, 서버에는 PROGRAM_RUN 이 없어 거절한다.
