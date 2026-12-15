@@ -1,6 +1,7 @@
 package com.liftcode.liftcode_server.sync.service;
 
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
+import com.liftcode.liftcode_server.exception.UnauthenticatedException;
 import com.liftcode.liftcode_server.sync.domain.DeviceStateId;
 import com.liftcode.liftcode_server.sync.domain.SyncChangeLog;
 import com.liftcode.liftcode_server.sync.domain.SyncDeviceState;
@@ -85,7 +86,7 @@ public class SyncService {
 
         // 같은 사용자의 push 를 직렬화한다. 다른 push 는 이 트랜잭션이 끝날 때까지 여기서 기다린다.
         User user = userRepository.findForUpdateById(userId).orElseThrow(
-                () -> new IllegalStateException("User not found: " + userId));
+                () -> new UnauthenticatedException("The user was deleted"));
 
         List<PushResult> results = new ArrayList<>();
 
@@ -130,7 +131,7 @@ public class SyncService {
 
         // push 는 같은 락을 배타 모드로 잡으므로, 이 pull 이 끝날 때까지 커밋하지 못한다.
         User user = userRepository.findForShareById(userId).orElseThrow(
-                () -> new IllegalStateException("User not found: " + userId));
+                () -> new UnauthenticatedException("The user was deleted"));
 
         if (afterSequence > syncChangeLogRepository.findLatestSequence(user)) {
             throw new InvalidRequestException("After sequence is ahead of the change log: " + afterSequence);

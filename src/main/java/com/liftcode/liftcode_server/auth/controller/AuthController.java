@@ -1,6 +1,7 @@
 package com.liftcode.liftcode_server.auth.controller;
 
 import com.liftcode.liftcode_server.auth.CurrentUserId;
+import com.liftcode.liftcode_server.auth.dto.AppleLoginRequest;
 import com.liftcode.liftcode_server.auth.dto.GoogleLoginRequest;
 import com.liftcode.liftcode_server.auth.dto.RefreshTokenRequest;
 import com.liftcode.liftcode_server.auth.dto.TokenResponse;
@@ -24,6 +25,11 @@ public class AuthController {
     @PostMapping("/google")
     public ResponseEntity<TokenResponse> loginWithGoogle(@RequestBody GoogleLoginRequest request) {
         return ResponseEntity.ok(authService.loginWithGoogle(request.idToken()));
+    }
+
+    @PostMapping("/apple")
+    public ResponseEntity<TokenResponse> loginWithApple(@RequestBody AppleLoginRequest request) {
+        return ResponseEntity.ok(authService.loginWithApple(request.identityToken(), request.name()));
     }
 
     @PostMapping("/refresh")

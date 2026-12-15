@@ -91,7 +91,7 @@ class GoogleLoginConcurrencyTest {
 
         try {
             Future<UUID> firstUserId = executor.submit(() -> transaction.execute(status -> {
-                UUID userId = userIdentityService.findOrCreateUser(IdentityProvider.GOOGLE, subject, userName);
+                UUID userId = userIdentityService.findOrCreateUser(IdentityProvider.GOOGLE, subject, userName).getId();
                 firstCreated.countDown();
                 await(endFirst);
                 if (rollBackFirst) {

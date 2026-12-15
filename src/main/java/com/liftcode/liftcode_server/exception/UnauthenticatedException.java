@@ -1,7 +1,8 @@
 package com.liftcode.liftcode_server.exception;
 
 /**
- * Thrown when a sign-in or refresh credential is invalid. The response status is 401.
+ * Thrown when a sign-in or refresh credential is invalid, or when an access token's user was deleted. The response
+ * status is 401.
  */
 public class UnauthenticatedException extends RuntimeException {
 
