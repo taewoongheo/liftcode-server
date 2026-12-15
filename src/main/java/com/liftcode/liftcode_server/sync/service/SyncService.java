@@ -35,7 +35,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
@@ -71,7 +70,8 @@ public class SyncService {
         this.userRepository = userRepository;
         this.entityManager = entityManager;
         this.handlers = handlers.stream()
-                .collect(Collectors.toMap(SyncHandler::resourceType, Function.identity()));
+                .flatMap(handler -> handler.resourceTypes().stream().map(type -> Map.entry(type, handler)))
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         this.rules = List.copyOf(rules);
     }
 
@@ -219,7 +219,7 @@ public class SyncService {
             if (handler == null) {
                 throw new IllegalStateException("No handler for a logged resource type: " + type);
             }
-            for (PullResource state : handler.readStates(user, ids)) {
+            for (PullResource state : handler.readStates(user, type, ids)) {
                 existingStates.put(new ResourceKey(state.resourceType(), state.resourceId()), state);
             }
         });

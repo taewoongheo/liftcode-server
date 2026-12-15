@@ -3,6 +3,7 @@ package com.liftcode.liftcode_server.program.service;
 import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.program.domain.ProgramItem;
 import com.liftcode.liftcode_server.program.repository.ProgramItemRepository;
+import com.liftcode.liftcode_server.program.repository.ProgramSelectionRepository;
 import com.liftcode.liftcode_server.program.service.ProgramItemChange.Creation;
 import com.liftcode.liftcode_server.program.service.ProgramItemChange.Deletion;
 import com.liftcode.liftcode_server.program.service.ProgramItemChange.Update;
@@ -11,6 +12,7 @@ import com.liftcode.liftcode_server.sync.service.ParsedChange;
 import com.liftcode.liftcode_server.sync.service.RuleConflicts;
 import com.liftcode.liftcode_server.sync.service.SyncRules;
 import com.liftcode.liftcode_server.sync.service.SyncService;
+import com.liftcode.liftcode_server.sync.service.UniqueKeyConflicts;
 import com.liftcode.liftcode_server.user.domain.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -26,20 +28,46 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_SELECTION;
 
 /**
  * Checks the rules of each program's items on the state an operation would leave, for {@link SyncService}: distinct
  * sort keys, and at most {@link Program#MAX_ITEMS} items. Two devices can each keep these rules and break them
  * together by changing different items, so a broken rule is a conflict on the other device's items.
+ * <p>
+ * Also checks that a user has at most one program selection (see {@link UniqueKeyConflicts}).
  */
 @Component
 @RequiredArgsConstructor
 class ProgramSyncRules implements SyncRules {
 
     private final ProgramItemRepository programItemRepository;
+    private final ProgramSelectionRepository selectionRepository;
 
     @Override
     public List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
+        List<ResourceVersion> conflicts = new ArrayList<>(findItemConflicts(user, changes));
+        conflicts.addAll(findSelectionConflicts(user, changes));
+        return conflicts;
+    }
+
+    private List<ResourceVersion> findSelectionConflicts(User user, List<ParsedChange> changes) {
+        RuleConflicts ruleConflicts = new RuleConflicts(changes);
+        UniqueKeyConflicts<UUID> selections = new UniqueKeyConflicts<>(PROGRAM_SELECTION, changes, ruleConflicts);
+        for (ParsedChange change : changes) {
+            if (change instanceof ProgramSelectionChange.Creation creation) {
+                selections.addCreated(user.getId(), creation.pushChange().resourceId());
+            }
+        }
+        if (selections.hasCreated()) {
+            selectionRepository.findByUser(user)
+                    .ifPresent(stored -> selections.addStored(user.getId(), stored.getId(), stored.getVersion()));
+        }
+        selections.addConflicts(key -> "User has more than one program selection");
+        return ruleConflicts.toList();
+    }
+
+    private List<ResourceVersion> findItemConflicts(User user, List<ParsedChange> changes) {
         List<ProgramItemChange> itemChanges = changes.stream()
                 .filter(ProgramItemChange.class::isInstance)
                 .map(ProgramItemChange.class::cast)

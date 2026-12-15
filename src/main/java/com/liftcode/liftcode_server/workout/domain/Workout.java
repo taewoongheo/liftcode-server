@@ -48,7 +48,7 @@ public class Workout extends VersionedEntity {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    // 단일 workout 을 허용할 시 optional = false 제거 또는 암묵적 program 으로 구현
+    /** The day this workout fills. A standalone workout is the only item of its own program. */
     @OneToOne(fetch = LAZY, optional = false)
     @JoinColumn(name = "program_item_id", nullable = false, unique = true)
     @OnDelete(action = OnDeleteAction.CASCADE)
