@@ -41,13 +41,19 @@ The code works once and for five minutes, so the server exchanges it for a refre
 | --- | --- | --- |
 | 400 | `INVALID_REQUEST` | The Apple code is missing, used, expired, or from another Apple account. Sign in with Apple again and retry. |
 | 401 | (empty body) | The access token is missing or expired |
-| 503 | `SERVICE_UNAVAILABLE` | Apple did not answer, or a key below is not configured. Retry later. |
+| 503 | `SERVICE_UNAVAILABLE` | Apple did not answer, or the Apple or RevenueCat key is not configured. Retry later. |
 
 After a deletion, the user's refresh tokens no longer exist. An access token that is still valid gets 401 from the sync endpoints, so other devices go to the sign-in screen. Signing in again creates a new user.
 
 ## Configuration
 
-Set these in `.env`. The server starts without them, but answers 503 to a deletion that needs a missing one.
+Set these in `.env`. Set all three Apple values or none of them.
+
+| Missing | Result |
+| --- | --- |
+| One or two of the Apple values | The server does not start |
+| All three Apple values | The server starts, and answers 503 when a user who signs in with Apple deletes their account |
+| The RevenueCat key | The server starts, and answers 503 to every deletion |
 
 ```properties
 liftcode.account-deletion.apple.team-id=<Apple Developer team ID>
