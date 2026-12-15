@@ -10,9 +10,11 @@ import com.liftcode.liftcode_server.auth.AppleIdTokens;
 import com.liftcode.liftcode_server.auth.GoogleIdTokens;
 import com.liftcode.liftcode_server.exception.ServiceUnavailableException;
 import com.liftcode.liftcode_server.gym.domain.Gym;
+import com.liftcode.liftcode_server.gym.domain.GymSelection;
 import com.liftcode.liftcode_server.gym.repository.GymRepository;
 import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.program.domain.ProgramItem;
+import com.liftcode.liftcode_server.program.domain.ProgramSelection;
 import com.liftcode.liftcode_server.program.repository.ProgramItemRepository;
 import com.liftcode.liftcode_server.program.repository.ProgramRepository;
 import com.liftcode.liftcode_server.user.domain.User;
@@ -100,7 +102,7 @@ class AccountControllerTest {
         delete(user, "{}").andExpect(status().isNoContent());
 
         assertThat(userRepository.existsById(user.userId())).isFalse();
-        for (String table : List.of("programs", "program_items", "workouts", "gyms",
+        for (String table : List.of("programs", "program_items", "program_selections", "workouts", "gyms", "gym_selections",
                 "training_logs", "exercise_logs", "set_logs")) {
             assertThat(count(table)).as(table + " 에는 다른 사용자의 데이터만 남는다").isEqualTo(1);
         }
@@ -218,17 +220,17 @@ class AccountControllerTest {
         assertThat(jobRepository.count()).isZero();
     }
 
-    /** Saves one row in each table, with the program and the gym selected, so that users and its data refer to each other. */
+    /** Saves one row in each table, with the program and the gym selected. */
     private void saveData(UUID userId) {
         User user = userRepository.findById(userId).orElseThrow();
         Program program = programRepository.save(new Program(UUID.randomUUID(), user, "Program", Instant.now()));
         ProgramItem item = programItemRepository.save(new ProgramItem(UUID.randomUUID(), program, "a0"));
         entityManager.persist(new Workout(UUID.randomUUID(), user, item, "Workout"));
         Gym gym = gymRepository.save(new Gym(UUID.randomUUID(), user, "Gym"));
+        entityManager.persist(new ProgramSelection(UUID.randomUUID(), user, program));
+        entityManager.persist(new GymSelection(UUID.randomUUID(), user, gym));
         entityManager.flush();
         entityManager.clear();
-        jdbcTemplate.update("update users set program_id = ?, default_gym_id = ? where id = ?",
-                program.getId(), gym.getId(), userId);
 
         UUID trainingLogId = UUID.randomUUID();
         UUID exerciseLogId = UUID.randomUUID();

@@ -84,7 +84,7 @@
       <code>WORKOUT</code> and <code>PROGRAM_ITEM</code> deletes<br>
       Pull, which returns the delete to other devices<br>
       Pruning the change log<br>
-      Clearing the user's selected program (<code>users.program_id</code>)
+      Clearing the user's selected program (<code>program_selections.program_id</code>)
     </td>
   </tr>
 </table>
@@ -239,10 +239,10 @@
     <td>Keep the logs. The history stays readable after the program is gone. Supabase dropped its foreign keys from completions to programs for the same reason.</td>
   </tr>
   <tr>
-    <td><code>users</code></td>
-    <td><code>program_id</code> foreign key, no <code>ON DELETE</code> action</td>
-    <td><span class="bad">The delete fails</span> with a foreign key violation (500) if this is the user's selected program.</td>
-    <td>Later. No code sets the selection yet (<a href="#selection">section 10</a>).</td>
+    <td><code>program_selections</code></td>
+    <td><code>program_id</code> foreign key, <code>ON DELETE SET NULL</code></td>
+    <td>The database empties the selection if this is the user's selected program.</td>
+    <td>Done (<a href="#selection">section 10</a>).</td>
   </tr>
   <tr>
     <td><code>program_items</code></td>
@@ -262,7 +262,7 @@
 <p>The client deletes a program in <code>../LiftCode/src/domains/program/management/delete-program.ts</code>. It sends one operation with these changes:</p>
 <table>
   <tr><th>Change</th><th>When</th><th>On this server</th></tr>
-  <tr><td><code>program_state</code> update <code>{activeProgramRunId: null}</code></td><td>The program's open run is the active one</td><td>No such resource. The selection lives in <code>users.program_id</code> (<a href="#selection">section 10</a>).</td></tr>
+  <tr><td><code>program_state</code> update <code>{activeProgramRunId: null}</code></td><td>The program's open run is the active one</td><td>No such resource. The selection is <code>PROGRAM_SELECTION</code>, and the delete empties it without a change of its own (<a href="#selection">section 10</a>).</td></tr>
   <tr><td><code>program_run</code> update <code>{endedAt}</code></td><td>The program has an open run</td><td>No such resource. Progress lives in <code>programs.progress_started_at</code>, which goes away with the program.</td></tr>
   <tr><td><code>program</code> delete</td><td>Always</td><td>This spec.</td></tr>
   <tr><td><code>workout</code> delete, one per program item</td><td>The program has items</td><td>Not supported yet.</td></tr>
@@ -274,26 +274,8 @@
   <li><code>conflict/resolve-pull-conflicts.ts</code> learns about a delete from a resource state with <code>deletedAt</code> in the pull response. When pull is built, it can build that state from the <code>DELETE</code> entry, or the client can read the entry directly.</li>
 </ul>
 
-<h2 id="selection">10. Later: the selected program</h2>
-<p>In Supabase the selection was <code>program_state.active_program_run_id</code>, and the client cleared it with its own change in the delete operation. This server keeps it in <code>users.program_id</code>, a foreign key to <code>programs</code> with no <code>ON DELETE</code> action, and the client cannot send a change for it. So the server has to clear it, or the delete fails.</p>
-<p>No code sets <code>users.program_id</code> yet, so the failure cannot happen today. Decide this when program selection is synced (todo item 7).</p>
-<table>
-  <tr><th>Option</th><th>Effect</th></tr>
-  <tr>
-    <td><strong>A. Clear it in the service</strong></td>
-    <td>Add a method on <code>User</code> that clears the selection, and call it before deleting. The rule is visible in the sync code. Every future path that deletes a program must remember it.</td>
-  </tr>
-  <tr>
-    <td><strong>B. <code>ON DELETE SET NULL</code> on the foreign key</strong></td>
-    <td>
-      Add <code>@OnDelete(action = OnDeleteAction.SET_NULL)</code> to <code>User.program</code>, as <code>User.defaultGym</code> already has. The database clears it on every delete.<br>
-      <code>ddl-auto=update</code> does not change an existing foreign key, so the development database needs the constraint recreated by hand, or the schema rebuilt once.<br>
-      The database changes the user row without raising the user's version. <code>User.defaultGym</code> has a TODO to clear it in the service for this reason.<br>
-      The <code>User</code> loaded for the lock still points at the deleted program in memory. This is harmless while push never modifies the user.
-    </td>
-  </tr>
-</table>
-<p class="muted">Rejecting the delete while the program is selected is also possible, but the client allows that delete.</p>
+<h2 id="selection">10. The selected program</h2>
+<p>The selection is its own resource, <code>PROGRAM_SELECTION</code>, stored in <code>program_selections</code>. Deleting the selected program empties the selection through <code>ON DELETE SET NULL</code>. The change log records only the program's <code>DELETE</code>, the selection keeps its version, and each device empties its own selection when it receives that <code>DELETE</code>. See <code>docs/sync-push-selection.md</code>.</p>
 
 <h2 id="code">11. Code to change</h2>
 <table>

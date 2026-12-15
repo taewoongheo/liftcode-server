@@ -14,14 +14,19 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Handles one resource type for sync: parses and applies its pushed changes, and reads its
- * current states for pull. {@link SyncService} calls every method inside its transaction,
- * and passes only the changes this handler parsed.
+ * Handles one resource type for sync, or several that belong together, such as a gym and the selection of one:
+ * parses and applies its pushed changes, and reads its current states for pull. {@link SyncService} calls every
+ * method inside its transaction, and passes only the changes this handler parsed.
  */
 public interface SyncHandler {
 
-    /** The resource type this handler handles. */
+    /** The resource type this handler handles, or the main one of several. */
     SyncResourceType resourceType();
+
+    /** Every resource type this handler handles. Only {@link #resourceType} by default. */
+    default Set<SyncResourceType> resourceTypes() {
+        return Set.of(resourceType());
+    }
 
     /** Validates one change and reads its values into a typed record. */
     ParsedChange parse(PushChange pushChange);
@@ -30,7 +35,7 @@ public interface SyncHandler {
      * Returns the current version of each resource whose base version is not its current version, and of each
      * resource that a create would make again. Rejects a change that can never apply, such as one to a missing
      * resource or to another user's. Rules that span several resources are checked by {@link SyncRules}.
-     * {@link SyncService} applies nothing of an operation that has a conflict.
+     * {@link SyncService} applies nothing of an operation that has a conflict. The changes are all of one type.
      */
     List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes);
 
@@ -57,4 +62,9 @@ public interface SyncHandler {
      * A deleted or missing ID is left out, and {@link SyncService} builds its state from the change log.
      */
     List<PullResource> readStates(User user, List<UUID> resourceIds);
+
+    /** Returns the states of one of the handler's types. A handler of several types overrides it. */
+    default List<PullResource> readStates(User user, SyncResourceType resourceType, List<UUID> resourceIds) {
+        return readStates(user, resourceIds);
+    }
 }

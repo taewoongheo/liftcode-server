@@ -67,4 +67,3 @@ A client deletes the workouts locally when it applies the item's or the program'
 ## Known gaps
 
 - An operation that deletes a program or an item and also its workout fails with 500 (todo item 10). The current client sends this when it deletes a program.
-- A user's selected workout (`users.workoutId`) has a foreign key without `ON DELETE`, so deleting a selected workout, or the item or program that holds it, fails with 500 (todo item 7).

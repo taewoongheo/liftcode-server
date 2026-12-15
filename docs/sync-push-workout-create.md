@@ -64,7 +64,7 @@ A conflict in step 3 or 4 applies nothing of the operation, and a missing item f
 
 ## Storage
 
-`workouts.program_item_id` references the item. It is unique, so an item has at most one workout, and not null, so every workout has an item until standalone workouts are supported. The item does not reference its workout; a rest day is an item without a workout.
+`workouts.program_item_id` references the item. It is unique, so an item has at most one workout, and not null, so every workout has an item. A standalone workout is a program with one workout. The item does not reference its workout; a rest day is an item without a workout.
 
 The foreign key has `ON DELETE CASCADE`, as do `workout_exercises.workout_id` and `workout_sets.workout_exercise_id`. Deleting a program deletes its items, their workouts, and the workouts' exercises and sets in the database. The change log records only the program's `DELETE`, and pull returns no state for the deleted workouts.
 

@@ -12,22 +12,35 @@ Server schema changes to account for when updating the LiftCode client.
 
 ## Standalone workouts
 
-Store a standalone workout directly in `workouts`. When migrating client programs with `training_mode = 'workout'`, keep the workout ID and update references to the wrapper program. Create and sync standalone workouts without a program row or a `training_mode` field.
+A standalone workout is a program with one workout. The server stores and syncs only the program, and has no `training_mode` field. A program with one workout repeats that workout, so it behaves as a standalone workout does.
+
+- Create a program with one item and its workout when the user adds a standalone workout, as the client already does, and stop sending `trainingMode`. The server rejects it as an unknown field.
+- Replace each check of `trainingMode === "workout"` with a check that the program has one item and that the item has a workout. A program whose only item is a rest day is not a standalone workout.
+- Show the actions that add a workout or a rest day for a standalone workout too. The editor hides them now, so a program cut down to one workout could not grow again.
+- `allowsEmptyRepTargets` allows a bodyweight squat without reps only in a standalone workout, so adding a second day would make that workout invalid. The server allows it in every program.
 
 ## Program progress and completions
 
 - Store the current progress boundary in nullable `programs.progress_started_at` (`timestamptz`). Null means the program has not started. Set it on the first start and replace it on each restart; preserve previous training logs. Omit `program_runs` from the new server schema. When implementing scheduling, derive the next item from completions belonging to the current progress period and the current program order. Start at the first item when there is no completion and wrap after the last item. Scheduling and client migration remain to be implemented.
-- Migrate workout completion details and rest completions into `training_logs` with type `WORKOUT` or `REST`. Repoint exercise logs to `training_log_id`. Preserve the program ID, item ID, program name, and item position at completion. Standalone workouts have no program context.
+- Migrate workout completion details and rest completions into `training_logs` with type `WORKOUT` or `REST`. Repoint exercise logs to `training_log_id`. Preserve the program ID, item ID, program name, and item position at completion, also for a standalone workout, which is a program.
 - Sync a completed workout as one `WORKOUT_LOG` create with its exercises and sets inside it, and with the program ID, item ID, program name, and item position in its values, instead of sending the program item through a `PROGRAM_RUN` update's `workoutCompletions` (`docs/sync-push-workout-log.md`). Rest completions are not synced yet: the server has no `PROGRAM_RUN` resource type and rejects the client's `restCompletions` update, so they stay on the client until rest logs are synced.
 - Capture and sync both `started_at` and `completed_at` for rest entries. Existing client rest records contain only `completed_at`; handling missing historical start times remains a migration decision.
 - Update scheduling and sync to read completion history from the logs.
 
-## Default gym
+## Selected program and default gym
 
-The server stores the default gym in `users.default_gym_id` and has removed `gym_settings`. Migrate each user's existing selection and sync future selection changes with the user version.
+The server keeps the selected program in `program_selections` and the default gym in `gym_selections`, one row per user each, and syncs them as `PROGRAM_SELECTION` with `{ "programId" }` and `GYM_SELECTION` with `{ "gymId" }` (`docs/sync-push-selection.md`). They replace `program_state` and `gym_settings`.
 
-- Before deleting the selected gym, clear `User.defaultGym` and flush the user in the same transaction so its version increments. The FK no longer uses `ON DELETE SET NULL`; deleting a selected gym without first clearing the reference is rejected. Implement this orchestration in the future deletion service, and replace the existing FK action when migrating an existing database.
-- Deleting a user deletes all gyms they own through `gyms.user_id` (`ON DELETE CASCADE`).
+- Send the program's ID instead of `active_program_run_id`, as the server has no program runs. Migrate an existing selection to the program of its active run.
+- Create the row with a random UUID on the first selection and update it afterwards, with null for no selection. The local tables keep a single row with `id = 1`, so they need a column for the server resource ID.
+- When the user deletes the selected program or gym, send only its `DELETE`. Stop sending the `program_state` or `gym_settings` change that clears the selection. The server still accepts the two together.
+- When the client pulls the `DELETE` of a program or gym, empty a local selection of it, as the local `ON DELETE SET NULL` already does. Keep a pending change that selects another program or gym: a selection is not below its program, so the rule that drops pending changes below a deleted parent does not apply to it. Drop a pending change that selects the deleted one.
+- After a `CONFLICT` on a create, drop the create and keep the pulled selection.
+- `ddl-auto=update` creates the two tables but keeps the old columns on `users`. No code ever wrote them. Remove them from a database created before this change:
+
+  ```sql
+  ALTER TABLE users DROP COLUMN program_id, DROP COLUMN workout_id, DROP COLUMN default_gym_id;
+  ```
 
 ## Enum values
 
@@ -90,7 +103,6 @@ Reset a customization by deleting its scheme, instead of sending null steps. Res
 - Sync the settings as `WORKOUT_SETTING`, `STATISTICS_SETTING` with `{ "favorites" }`, `REST_TIMER_CATEGORY_OVERRIDE` with `{ "category", "duration" }`, and `REST_TIMER_EXERCISE_OVERRIDE` with `{ "exerciseId", "duration" }`; an override's update sends `{ "duration" }` alone (`docs/sync-push-settings.md`).
 - Map client `exercise_key` to server `exercise_id` and `duration_seconds` to `duration`. Duration remains an integer number of seconds. Null clears an override and zero explicitly disables the wait.
 - Preserve SQL null for unconfigured statistics favorites and a JSON empty array for an explicitly empty selection.
-- Store the home selection in `users.program_id` or `users.workout_id`. A table check prevents both from being populated; both may be null before a selection. Update client storage and sync to use these references instead of `program_state.active_program_run_id`.
 
 ## Row-level sync
 
