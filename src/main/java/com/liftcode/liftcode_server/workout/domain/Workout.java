@@ -44,6 +44,7 @@ public class Workout extends VersionedEntity {
     }
 
     @ManyToOne(fetch = LAZY, optional = false)
+    @OnDelete(action = OnDeleteAction.CASCADE)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 

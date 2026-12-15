@@ -30,6 +30,8 @@ import static jakarta.persistence.FetchType.LAZY;
  */
 @Entity
 @Table(name = "workout_sets",
+        // Deleting a set looks up its child sets. Without the index each deleted set reads the whole table.
+        indexes = @Index(name = "workout_sets_parent_workout_set_id_idx", columnList = "parent_workout_set_id"),
         uniqueConstraints = @UniqueConstraint(columnNames = {"workout_exercise_id", "sort_key"}),
         check = {
                 @CheckConstraint(name = "workout_sets_reps_order", constraint = "target_reps_min <= target_reps_max"),

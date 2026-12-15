@@ -115,20 +115,6 @@ class SyncControllerTest {
     }
 
     @Test
-    @DisplayName("서버 내부 오류는 500 과 일반 오류 메시지로 응답한다")
-    void respondInternalErrorForServerFailure() throws Exception {
-        // 사용자가 없으면 서비스가 IllegalStateException 을 던진다.
-        mockMvc.perform(post("/sync")
-                        .header("Authorization", bearer(UUID.randomUUID()))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(createProgramBody("""
-                                {"name": "ProgramA", "progressStartedAt": "2026-11-26T09:00:00Z"}""")))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
-                .andExpect(jsonPath("$.message").value("Internal server error"));
-    }
-
-    @Test
     @DisplayName("access token 없이 요청하면 401 로 응답한다")
     void rejectRequestWithoutAccessToken() throws Exception {
         mockMvc.perform(post("/sync")

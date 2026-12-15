@@ -1,6 +1,6 @@
 # Authentication: Google and Apple sign-in, refresh, and sign-out
 
-**Status.** Describes the sign-in that the tests in `auth/` and `SyncControllerTest` cover. Account deletion is not implemented yet.
+**Status.** Describes the sign-in that the tests in `auth/` and `SyncControllerTest` cover. Account deletion is described in `docs/account-deletion.md`.
 
 ## Overview
 

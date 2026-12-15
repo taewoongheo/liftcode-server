@@ -13,4 +13,6 @@ public interface UserIdentityRepository extends JpaRepository<UserIdentity, UUID
     /** Also loads the user, so that it can be read after the transaction. */
     @EntityGraph(attributePaths = "user")
     Optional<UserIdentity> findByProviderAndProviderSubject(IdentityProvider provider, String providerSubject);
+
+    Optional<UserIdentity> findByUserIdAndProvider(UUID userId, IdentityProvider provider);
 }
