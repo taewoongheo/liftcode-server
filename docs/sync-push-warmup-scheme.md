@@ -7,7 +7,7 @@
 
 ## Request
 
-Both types use the same endpoint and request shape as other resources: `POST /sync/{userId}`.
+Both types use the same endpoint and request shape as other resources: `POST /sync`.
 
 ```json
 {

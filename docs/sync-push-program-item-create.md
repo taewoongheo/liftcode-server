@@ -4,7 +4,7 @@
 
 ## Request
 
-Program items use the same endpoint and request shape as programs: `POST /sync/{userId}`. Each item is its own `PROGRAM_ITEM` resource with its own version. A program and its items can be created in one operation.
+Program items use the same endpoint and request shape as programs: `POST /sync`. Each item is its own `PROGRAM_ITEM` resource with its own version. A program and its items can be created in one operation.
 
 ```json
 {

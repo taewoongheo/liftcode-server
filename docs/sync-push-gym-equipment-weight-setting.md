@@ -4,7 +4,7 @@
 
 ## Request
 
-Settings use the same endpoint and request shape as other resources: `POST /sync/{userId}`.
+Settings use the same endpoint and request shape as other resources: `POST /sync`.
 
 ```json
 {

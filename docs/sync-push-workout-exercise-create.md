@@ -4,7 +4,7 @@
 
 ## Request
 
-Workout exercises use the same endpoint and request shape as program items: `POST /sync/{userId}`. Each exercise is its own `WORKOUT_EXERCISE` resource with its own random UUID and version. A workout and its exercises can be created in one operation.
+Workout exercises use the same endpoint and request shape as program items: `POST /sync`. Each exercise is its own `WORKOUT_EXERCISE` resource with its own random UUID and version. A workout and its exercises can be created in one operation.
 
 ```json
 {

@@ -12,7 +12,7 @@ In every case the database also deletes the workout's exercises and sets.
 
 ## Deleting one workout
 
-Deletes use the same endpoint and request shape as creates: `POST /sync/{userId}`.
+Deletes use the same endpoint and request shape as creates: `POST /sync`.
 
 ```json
 {

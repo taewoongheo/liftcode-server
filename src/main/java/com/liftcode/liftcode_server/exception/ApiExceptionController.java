@@ -14,7 +14,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import java.time.Instant;
 
 /**
- * Returns 400 for an invalid client request and 500 for any other exception.
+ * Returns 400 for an invalid client request, 401 for an invalid sign-in or refresh credential, and 500 for any
+ * other exception. A request without a valid access token is rejected with 401 by Spring Security before it
+ * reaches a controller, so this class does not write that response.
  * Extends {@link ResponseEntityExceptionHandler} so that Spring MVC exceptions, such as an unreadable body
  * or an unknown path, keep their own status codes. Without it, the {@link Exception} handler would turn
  * them into 500.
@@ -29,6 +31,12 @@ public class ApiExceptionController extends ResponseEntityExceptionHandler {
     public ResponseEntity<ErrorResult> invalidRequestExceptionHandler(InvalidRequestException e) {
         log.info("Invalid request: {}", e.getMessage(), e.getCause());
         return errorResult(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(UnauthenticatedException.class)
+    public ResponseEntity<ErrorResult> unauthenticatedExceptionHandler(UnauthenticatedException e) {
+        log.info("Unauthenticated: {}", e.getMessage(), e.getCause());
+        return errorResult(HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHENTICATED, e.getMessage());
     }
 
     @ExceptionHandler(Exception.class)

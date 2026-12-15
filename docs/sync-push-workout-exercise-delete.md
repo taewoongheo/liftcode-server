@@ -11,7 +11,7 @@ In both cases the database also deletes the exercise's sets.
 
 ## Deleting one exercise
 
-Deletes use the same endpoint and request shape as creates: `POST /sync/{userId}`.
+Deletes use the same endpoint and request shape as creates: `POST /sync`.
 
 ```json
 {

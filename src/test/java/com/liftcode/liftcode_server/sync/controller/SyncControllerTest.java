@@ -1,5 +1,7 @@
 package com.liftcode.liftcode_server.sync.controller;
 
+import com.liftcode.liftcode_server.auth.GoogleIdTokens;
+import com.liftcode.liftcode_server.auth.service.AccessTokenIssuer;
 import com.liftcode.liftcode_server.user.domain.User;
 import com.liftcode.liftcode_server.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,15 +10,23 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -33,11 +43,17 @@ class SyncControllerTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private AccessTokenIssuer accessTokenIssuer;
+
+    @Autowired
+    private JwtEncoder jwtEncoder;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mockMvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
 
     @Test
@@ -45,7 +61,8 @@ class SyncControllerTest {
     void respondAppliedForValidCreate() throws Exception {
         User user = userRepository.save(new User("tester"));
 
-        mockMvc.perform(post("/sync/{userId}", user.getId())
+        mockMvc.perform(post("/sync")
+                        .header("Authorization", bearer(user.getId()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createProgramBody("""
                                 {"name": "ProgramA", "progressStartedAt": "2026-11-26T09:00:00Z"}""")))
@@ -59,7 +76,8 @@ class SyncControllerTest {
     void respondBadRequestForInvalidValues() throws Exception {
         User user = userRepository.save(new User("tester"));
 
-        mockMvc.perform(post("/sync/{userId}", user.getId())
+        mockMvc.perform(post("/sync")
+                        .header("Authorization", bearer(user.getId()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createProgramBody("""
                                 {"progressStartedAt": "2026-11-26T09:00:00Z"}""")))
@@ -77,7 +95,8 @@ class SyncControllerTest {
                 {"name": "ProgramA", "progressStartedAt": "2026-11-26T09:00:00Z"}""")
                 .replace("\"PROGRAM\"", "\"program\"");
 
-        mockMvc.perform(post("/sync/{userId}", user.getId())
+        mockMvc.perform(post("/sync")
+                        .header("Authorization", bearer(user.getId()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest())
@@ -88,7 +107,7 @@ class SyncControllerTest {
     @Test
     @DisplayName("지원하지 않는 HTTP 메서드는 405 와 Spring 이 만든 메시지로 응답한다")
     void respondMethodNotAllowedWithMessage() throws Exception {
-        mockMvc.perform(get("/sync/{userId}", UUID.randomUUID()))
+        mockMvc.perform(get("/sync").header("Authorization", bearer(UUID.randomUUID())))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string("Allow", "POST"))
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
@@ -99,13 +118,75 @@ class SyncControllerTest {
     @DisplayName("서버 내부 오류는 500 과 일반 오류 메시지로 응답한다")
     void respondInternalErrorForServerFailure() throws Exception {
         // 사용자가 없으면 서비스가 IllegalStateException 을 던진다.
-        mockMvc.perform(post("/sync/{userId}", UUID.randomUUID())
+        mockMvc.perform(post("/sync")
+                        .header("Authorization", bearer(UUID.randomUUID()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createProgramBody("""
                                 {"name": "ProgramA", "progressStartedAt": "2026-11-26T09:00:00Z"}""")))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
                 .andExpect(jsonPath("$.message").value("Internal server error"));
+    }
+
+    @Test
+    @DisplayName("access token 없이 요청하면 401 로 응답한다")
+    void rejectRequestWithoutAccessToken() throws Exception {
+        mockMvc.perform(post("/sync")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createProgramBody("""
+                                {"name": "ProgramA", "progressStartedAt": "2026-11-26T09:00:00Z"}""")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Google ID token 을 access token 으로 보내면 401 로 응답한다")
+    void rejectGoogleIdTokenAsAccessToken() throws Exception {
+        mockMvc.perform(post("/sync/pull")
+                        .header("Authorization", "Bearer " + GoogleIdTokens.sign("google-sub-1"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(pullBody()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("만료된 access token 이면 401 로 응답한다")
+    void rejectExpiredAccessToken() throws Exception {
+        User user = userRepository.save(new User("tester"));
+        Instant past = Instant.now().minus(1, ChronoUnit.HOURS);
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .subject(user.getId().toString())
+                .issuedAt(past.minus(15, ChronoUnit.MINUTES))
+                .expiresAt(past)
+                .build();
+        String expired = jwtEncoder.encode(JwtEncoderParameters.from(
+                JwsHeader.with(MacAlgorithm.HS256).type("JWT").build(), claims)).getTokenValue();
+
+        mockMvc.perform(post("/sync/pull")
+                        .header("Authorization", "Bearer " + expired)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(pullBody()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("access token 의 사용자 데이터를 pull 한다")
+    void pullForTokenUser() throws Exception {
+        User user = userRepository.save(new User("tester"));
+
+        mockMvc.perform(post("/sync/pull")
+                        .header("Authorization", bearer(user.getId()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(pullBody()))
+                .andExpect(status().isOk());
+    }
+
+    private String bearer(UUID userId) {
+        return "Bearer " + accessTokenIssuer.issue(userId);
+    }
+
+    private static String pullBody() {
+        return """
+                {"deviceId": "%s", "afterSequence": 0}""".formatted(UUID.randomUUID());
     }
 
     private static String createProgramBody(String values) {

@@ -143,3 +143,15 @@ The server assigns version 0 to a newly created resource and increments the vers
 - `push/parse-response.ts` rejects an applied result whose version is below 1. Accept 0.
 - Version arithmetic that adds 1 for each applied change, in `conflict/resolve-pull-conflicts.ts` and `push/redundant-delete.ts`, stays valid.
 - Remaining decision: whether migrated server data keeps its existing versions, which start at 1, so that synced local rows keep valid versions.
+
+## Authentication
+
+The server signs users in and issues its own tokens, replacing Supabase Auth (`docs/auth.md`). Update the client as follows.
+
+- Sign in with Google Sign-In in place of `supabase.auth.signInWithOAuth`, and send the ID token to `POST /auth/google`. Store the returned `accessToken` and `refreshToken` in the Keychain, not in SQLite.
+- Use the returned `userId` as the signed-in account's ID: for scoping local data, for `Purchases.logIn`, and in place of `session.user.id`.
+- Send `Authorization: Bearer <accessToken>` on sync requests. The sync paths are now `POST /sync` and `POST /sync/pull`, without a user ID. Remove the `POST /join` call and the per-device server user mapping in `sync/account/server-user.ts` (the `sync.server-user.v1:*` keys).
+- Users created through `POST /join` are not carried over. They have no Google identity, so signing in creates a new user, and the server data of the old one can no longer be reached. Only development databases have such users: delete them or recreate the database. Clear the development app's data before removing the mapping too, because its synced rows refer to the old user's resources.
+- When a request gets 401, call `POST /auth/refresh` once and retry with the new access token. Do not send `Authorization` on `/auth/google`, `/auth/refresh`, or `/auth/logout`: an expired access token there gets 401 even when the refresh token is valid. Let only one refresh run at a time. When the refresh itself gets 401, the device has been signed out, possibly by "sign out of every device" on another device.
+- Sign out by draining the sync queue as now, then calling `POST /auth/logout` with the refresh token and deleting the stored tokens. Offer "sign out of every device" (`POST /auth/logout-all`) as a separate item in the security settings.
+- Remaining decision: what to do with changes that are still queued on a device that was signed out from another device, before its local account data is cleared.

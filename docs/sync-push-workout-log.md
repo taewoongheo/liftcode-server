@@ -4,7 +4,7 @@
 
 ## Request
 
-Logs use the same endpoint and request shape as other resources: `POST /sync/{userId}`. A completed workout sends one change, with its exercises and sets inside it.
+Logs use the same endpoint and request shape as other resources: `POST /sync`. A completed workout sends one change, with its exercises and sets inside it.
 
 ```json
 {

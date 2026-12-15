@@ -82,14 +82,13 @@
     <td>
       Other resource types. Each new handler adds its own state.<br>
       Initial sync (the first full download)<br>
-      Acknowledgement (<code>ackOnly</code>) and pruning the change log<br>
-      Authentication. The user comes from the path, as in push.
+      Acknowledgement (<code>ackOnly</code>) and pruning the change log
     </td>
   </tr>
 </table>
 
 <h2 id="request">2. Request <span class="chip">Proposed</span></h2>
-<p><code>POST /sync/{userId}/pull</code>. The body is what the client already sends.</p>
+<p><code>POST /sync/pull</code> with <code>Authorization: Bearer &lt;accessToken&gt;</code>. The server reads the user from the token (<a href="auth.md">auth.md</a>). The body is what the client already sends.</p>
 <pre><code>{
   "deviceId": "2423f517-3d19-4846-9579-db7279d4c9d7",
   "afterSequence": 50
@@ -233,7 +232,7 @@
 <h2 id="client-diff">9. Differences from the current client</h2>
 <table>
   <tr><th>Client</th><th>This server</th></tr>
-  <tr><td>Calls the Supabase function <code>pull_sync_operations</code></td><td><code>POST /sync/{userId}/pull</code></td></tr>
+  <tr><td>Calls the Supabase function <code>pull_sync_operations</code></td><td><code>POST /sync/pull</code></td></tr>
   <tr><td>Requires every <code>version</code> to be 1 or more</td><td>The first version is 0, as in push.</td></tr>
   <tr><td>Program state is <code>{name, trainingMode, itemList}</code></td><td><code>{name, progressStartedAt}</code>. Items will come as their own <code>PROGRAM_ITEM</code> resource.</td></tr>
   <tr><td>Lowercase values such as <code>program</code> and <code>delete</code></td><td>Uppercase, as in push.</td></tr>

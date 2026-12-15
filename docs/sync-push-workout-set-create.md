@@ -4,7 +4,7 @@
 
 ## Request
 
-Workout sets use the same endpoint and request shape as exercises: `POST /sync/{userId}`. Each planned set is its own `WORKOUT_SET` resource with its own random UUID and version. An exercise and its sets can be created in one operation.
+Workout sets use the same endpoint and request shape as exercises: `POST /sync`. Each planned set is its own `WORKOUT_SET` resource with its own random UUID and version. An exercise and its sets can be created in one operation.
 
 ```json
 {
