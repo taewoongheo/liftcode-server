@@ -36,7 +36,8 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests
-                        .requestMatchers(HttpMethod.POST, "/auth/google", "/auth/refresh", "/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.POST,
+                                "/auth/google", "/auth/apple", "/auth/refresh", "/auth/logout").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
@@ -45,7 +46,7 @@ public class SecurityConfig {
 
     /**
      * Decodes the access tokens this server signs. Tokens signed with another key or algorithm, such as a
-     * Google ID token, fail. A token without {@code exp} also fails.
+     * Google or Apple ID token, fail. A token without {@code exp} also fails.
      */
     @Bean
     public JwtDecoder jwtDecoder(AuthProperties properties) {

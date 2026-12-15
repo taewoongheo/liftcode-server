@@ -9,8 +9,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.UUID;
-
 @Service
 @RequiredArgsConstructor
 public class UserIdentityService {
@@ -24,13 +22,13 @@ public class UserIdentityService {
      * unique (provider, subject) constraint and throws, and its transaction rolls back without leaving a user.
      */
     @Transactional
-    public UUID findOrCreateUser(IdentityProvider provider, String subject, String name) {
+    public User findOrCreateUser(IdentityProvider provider, String subject, String name) {
         return userIdentityRepository.findByProviderAndProviderSubject(provider, subject)
-                .map(identity -> identity.getUser().getId())
+                .map(UserIdentity::getUser)
                 .orElseGet(() -> {
                     User user = userRepository.save(new User(name));
                     userIdentityRepository.saveAndFlush(new UserIdentity(user, provider, subject));
-                    return user.getId();
+                    return user;
                 });
     }
 }

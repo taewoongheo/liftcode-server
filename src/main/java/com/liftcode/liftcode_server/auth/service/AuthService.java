@@ -5,7 +5,7 @@ import com.liftcode.liftcode_server.auth.domain.RefreshToken;
 import com.liftcode.liftcode_server.auth.dto.TokenResponse;
 import com.liftcode.liftcode_server.auth.repository.RefreshTokenRepository;
 import com.liftcode.liftcode_server.exception.UnauthenticatedException;
-import com.liftcode.liftcode_server.user.repository.UserRepository;
+import com.liftcode.liftcode_server.user.domain.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -22,27 +22,42 @@ public class AuthService {
     private static final int MAX_USER_NAME_LENGTH = 255;
 
     private final GoogleIdTokenVerifier googleIdTokenVerifier;
+    private final AppleIdTokenVerifier appleIdTokenVerifier;
     private final UserIdentityService userIdentityService;
     private final AccessTokenIssuer accessTokenIssuer;
     private final RefreshTokenRepository refreshTokenRepository;
-    private final UserRepository userRepository;
 
-    /**
-     * Signs in with a Google ID token and returns new tokens for this device. The first sign-in of a Google
-     * account creates its user. Not transactional, so that a lookup after a failed concurrent insert runs in a
-     * new transaction.
-     */
+    /** Signs in with a Google ID token and returns new tokens for this device. */
     public TokenResponse loginWithGoogle(String idToken) {
         GoogleAccount account = googleIdTokenVerifier.verify(idToken);
-        String name = userName(account);
-        UUID userId;
+        return login(IdentityProvider.GOOGLE, account.subject(), userName(account.name(), account.email()));
+    }
+
+    /**
+     * Signs in with an Apple identity token and returns new tokens for this device.
+     *
+     * @param name the name the app received from Apple, or null. Used only when this sign-in creates the user.
+     */
+    public TokenResponse loginWithApple(String identityToken, String name) {
+        String subject = appleIdTokenVerifier.verify(identityToken);
+        return login(IdentityProvider.APPLE, subject, userName(name));
+    }
+
+    /**
+     * The first sign-in of a provider account creates its user. Not transactional, so that a lookup after a
+     * failed concurrent insert runs in a new transaction.
+     */
+    private TokenResponse login(IdentityProvider provider, String subject, String name) {
+        User user;
         try {
-            userId = userIdentityService.findOrCreateUser(IdentityProvider.GOOGLE, account.subject(), name);
+            user = userIdentityService.findOrCreateUser(provider, subject, name);
         } catch (DataIntegrityViolationException e) {
             // A concurrent first sign-in of the same account created the user; read it.
-            userId = userIdentityService.findOrCreateUser(IdentityProvider.GOOGLE, account.subject(), name);
+            user = userIdentityService.findOrCreateUser(provider, subject, name);
         }
-        return issueTokens(userId);
+        String refreshToken = RefreshTokenValues.generate();
+        refreshTokenRepository.save(new RefreshToken(user, RefreshTokenValues.hash(refreshToken)));
+        return tokens(user, refreshToken);
     }
 
     /**
@@ -51,9 +66,9 @@ public class AuthService {
      */
     @Transactional(readOnly = true)
     public TokenResponse refresh(String refreshToken) {
-        UUID userId = refreshTokenRepository.findUserIdByTokenHash(RefreshTokenValues.hash(refreshToken))
+        User user = refreshTokenRepository.findUserByTokenHash(RefreshTokenValues.hash(refreshToken))
                 .orElseThrow(() -> new UnauthenticatedException("Invalid refresh token"));
-        return new TokenResponse(userId, accessTokenIssuer.issue(userId), refreshToken);
+        return tokens(user, refreshToken);
     }
 
     /**
@@ -74,16 +89,13 @@ public class AuthService {
         refreshTokenRepository.deleteAllByUserId(userId);
     }
 
-    private TokenResponse issueTokens(UUID userId) {
-        String refreshToken = RefreshTokenValues.generate();
-        refreshTokenRepository.save(
-                new RefreshToken(userRepository.getReferenceById(userId), RefreshTokenValues.hash(refreshToken)));
-        return new TokenResponse(userId, accessTokenIssuer.issue(userId), refreshToken);
+    private TokenResponse tokens(User user, String refreshToken) {
+        return new TokenResponse(user.getId(), user.getName(), accessTokenIssuer.issue(user.getId()), refreshToken);
     }
 
-    /** Uses the Google name, then the email address, then a default, cut to the column length. */
-    private static String userName(GoogleAccount account) {
-        String name = firstNonBlank(account.name(), account.email(), DEFAULT_USER_NAME);
+    /** Uses the first non-blank candidate, then a default, cut to the column length. */
+    private static String userName(String... candidates) {
+        String name = firstNonBlank(candidates);
         int[] codePoints = name.codePoints().limit(MAX_USER_NAME_LENGTH).toArray();
         return new String(codePoints, 0, codePoints.length).strip();
     }
@@ -94,6 +106,6 @@ public class AuthService {
                 return value.strip();
             }
         }
-        throw new IllegalArgumentException("No non-blank value");
+        return DEFAULT_USER_NAME;
     }
 }

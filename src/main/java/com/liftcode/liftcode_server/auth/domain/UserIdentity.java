@@ -17,8 +17,8 @@ import static jakarta.persistence.FetchType.LAZY;
 
 /**
  * Links a provider account to a user. The provider's subject identifies the account; an email address does not,
- * because a user can change it. A user can have one identity per provider, so an Apple account can be linked to
- * the same user later.
+ * because a user can change it. A Google account and an Apple account are always separate users, even with the
+ * same email address.
  */
 @Entity
 @Table(name = "user_identities", uniqueConstraints = @UniqueConstraint(
