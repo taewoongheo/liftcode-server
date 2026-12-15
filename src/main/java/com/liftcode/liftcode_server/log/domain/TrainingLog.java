@@ -40,6 +40,7 @@ import static jakarta.persistence.FetchType.LAZY;
                     and duration_seconds is not null and duration_seconds >= 0
                     and notes is not null
                     and source_workout_id is not null
+                    and started_at is not null
                 )
                 """)
 })
@@ -54,9 +55,6 @@ public abstract class TrainingLog {
     @JoinColumn(name = "user_id", nullable = false, updatable = false)
     @OnDelete(action = OnDeleteAction.CASCADE)
     private User user;
-
-    @Column(nullable = false, updatable = false)
-    private Instant startedAt;
 
     @Column(nullable = false, updatable = false)
     private Instant completedAt;
@@ -77,11 +75,10 @@ public abstract class TrainingLog {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    protected TrainingLog(@NonNull UUID id, @NonNull User user, @NonNull Instant startedAt, @NonNull Instant completedAt,
+    protected TrainingLog(@NonNull UUID id, @NonNull User user, @NonNull Instant completedAt,
                           @Nullable ProgramSnapshot programSnapshot) {
         this.id = id;
         this.user = user;
-        this.startedAt = startedAt;
         this.completedAt = completedAt;
         if (programSnapshot != null) {
             this.programId = programSnapshot.programId();

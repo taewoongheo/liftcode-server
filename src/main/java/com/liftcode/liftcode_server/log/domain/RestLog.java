@@ -9,13 +9,13 @@ import lombok.NonNull;
 import java.time.Instant;
 import java.util.UUID;
 
-/** A completed rest day of a program. */
+/** A completed rest day of a program. A rest day has no start, only the time the user completed it. */
 @Entity
 @DiscriminatorValue("REST")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RestLog extends TrainingLog {
 
-    public RestLog(UUID id, User user, Instant startedAt, Instant completedAt, @NonNull ProgramSnapshot programSnapshot) {
-        super(id, user, startedAt, completedAt, programSnapshot);
+    public RestLog(UUID id, User user, Instant completedAt, @NonNull ProgramSnapshot programSnapshot) {
+        super(id, user, completedAt, programSnapshot);
     }
 }

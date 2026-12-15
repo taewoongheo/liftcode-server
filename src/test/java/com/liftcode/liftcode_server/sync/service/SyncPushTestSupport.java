@@ -49,6 +49,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.P
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.REST_LOG;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_LOG;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_SET;
 
@@ -428,6 +429,21 @@ public abstract class SyncPushTestSupport {
 
     protected static PushChange workoutLogCreate(UUID logId, Map<String, Object> values) {
         return new PushChange(WORKOUT_LOG, logId, CREATE, null, values);
+    }
+
+    protected static PushChange restLogCreate(UUID logId, Map<String, Object> values) {
+        return new PushChange(REST_LOG, logId, CREATE, null, values);
+    }
+
+    /** The values of a rest log completed on 2026-12-13. */
+    protected static Map<String, Object> restLogValues(UUID programId, UUID itemId, String programName, int position) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("completedAt", "2026-12-13T09:00:00Z");
+        values.put("programId", programId.toString());
+        values.put("programItemId", itemId.toString());
+        values.put("programNameSnapshot", programName);
+        values.put("itemPositionSnapshot", position);
+        return values;
     }
 
     /** The values of a workout log outside a program, completed on 2026-12-12. */

@@ -14,7 +14,6 @@ import com.liftcode.liftcode_server.log.repository.ExerciseLogRepository;
 import com.liftcode.liftcode_server.log.repository.SetLogRepository;
 import com.liftcode.liftcode_server.log.repository.TrainingLogRepository;
 import com.liftcode.liftcode_server.log.service.WorkoutLogChange.Creation;
-import com.liftcode.liftcode_server.program.domain.Program;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResource;
@@ -30,7 +29,6 @@ import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -97,7 +95,7 @@ class WorkoutLogSyncHandler implements SyncHandler {
      * a set's parent is an earlier set of the same exercise.
      */
     private WorkoutLogState checkValues(WorkoutLogState values) {
-        String workoutName = trimName(values.workoutNameSnapshot(), "workoutNameSnapshot", Workout.MAX_NAME_LENGTH);
+        String workoutName = LogValueChecks.trimName(values.workoutNameSnapshot(), "workoutNameSnapshot", Workout.MAX_NAME_LENGTH);
         if (values.completedAt().isBefore(values.startedAt())) {
             throw new InvalidRequestException("Field 'completedAt' must not be before 'startedAt'");
         }
@@ -136,10 +134,7 @@ class WorkoutLogSyncHandler implements SyncHandler {
                     "Fields 'programId', 'programItemId', 'programNameSnapshot' and 'itemPositionSnapshot' must be sent "
                             + "together or all be null");
         }
-        if (values.itemPositionSnapshot() < 0) {
-            throw new InvalidRequestException("Field 'itemPositionSnapshot' must be 0 or more");
-        }
-        return trimName(values.programNameSnapshot(), "programNameSnapshot", Program.MAX_NAME_LENGTH);
+        return LogValueChecks.checkProgramSnapshot(values.programNameSnapshot(), values.itemPositionSnapshot());
     }
 
     private void checkExercise(ExerciseState exercise, Set<UUID> exerciseIds, Set<UUID> setIds) {
@@ -186,23 +181,10 @@ class WorkoutLogSyncHandler implements SyncHandler {
     }
 
     /**
-     * Returns the name without surrounding spaces, and rejects one that is too short or too long. Matches the
-     * database check, which trims only spaces and counts characters rather than UTF-16 code units.
-     */
-    private static String trimName(String name, String field, int maxLength) {
-        String trimmed = StringUtils.trimTrailingCharacter(StringUtils.trimLeadingCharacter(name, ' '), ' ');
-        int length = trimmed.codePointCount(0, trimmed.length());
-        if (length < 1 || length > maxLength) {
-            throw new InvalidRequestException(
-                    "Field '%s' must be 1 to %d characters long without surrounding spaces".formatted(field, maxLength));
-        }
-        return trimmed;
-    }
-
-    /**
      * Returns a conflict for each log that is already stored, as for any create of an existing resource. A device
      * that never received the response to its create sends it again with the same operation ID, which returns the
-     * stored result before this check. Rejects an exercise or set ID that another log already uses.
+     * stored result before this check. Rejects the ID of a rest log, and an exercise or set ID that another log
+     * already uses.
      */
     @Override
     public List<ResourceVersion> findConflicts(User user, List<ParsedChange> changes) {
@@ -221,6 +203,9 @@ class WorkoutLogSyncHandler implements SyncHandler {
             }
             if (!stored.getUser().getId().equals(user.getId())) {
                 throw new InvalidRequestException("Resource belongs to another user: " + WORKOUT_LOG + " " + logId);
+            }
+            if (!(stored instanceof WorkoutLog)) {
+                throw new InvalidRequestException("The ID is already used by a rest log: " + logId);
             }
             conflicts.add(new ResourceVersion(WORKOUT_LOG, logId, VERSION));
         }
