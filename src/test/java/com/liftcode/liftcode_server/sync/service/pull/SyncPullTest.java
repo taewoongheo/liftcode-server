@@ -6,6 +6,7 @@ import com.liftcode.liftcode_server.exercise.domain.TrackingType;
 import com.liftcode.liftcode_server.gym.domain.WeightMethod;
 import com.liftcode.liftcode_server.gym.dto.GymEquipmentWeightSettingState;
 import com.liftcode.liftcode_server.gym.dto.GymState;
+import com.liftcode.liftcode_server.log.dto.RestLogState;
 import com.liftcode.liftcode_server.log.dto.WorkoutLogState;
 import com.liftcode.liftcode_server.program.dto.ProgramItemState;
 import com.liftcode.liftcode_server.program.dto.ProgramState;
@@ -41,6 +42,7 @@ import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.P
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM_ITEM;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_EXERCISE;
+import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.REST_LOG;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_LOG;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_SET;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -425,5 +427,23 @@ class SyncPullTest extends SyncPullTestSupport {
                                 new WorkoutLogState.SetState(dropId, null, SetType.DROP, 50.0, WeightUnit.KG, 10, null, null, null),
                                 new WorkoutLogState.SetState(dropAfterId, dropId, SetType.DROP, 40.0, WeightUnit.KG, 8, null, null, null))),
                         new WorkoutLogState.ExerciseState(plankId, "plank", TrackingType.TIME, false, List.of())))));
+    }
+
+    @Test
+    @DisplayName("운동 기록과 휴식 기록을 함께 받으면 각자의 값으로 버전 0 을 돌려준다")
+    void returnRestLogState() {
+        User user = newUser();
+        UUID workoutLogId = UUID.randomUUID();
+        UUID restLogId = UUID.randomUUID();
+        UUID programId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        pushed(user,
+                workoutLogCreate(workoutLogId, workoutLogValues("Push Day", List.of())),
+                restLogCreate(restLogId, restLogValues(programId, itemId, "PPL", 3)));
+
+        PullResponse response = pull(user, UUID.randomUUID(), 0L);
+
+        assertThat(response.resources()).hasSize(2).contains(PullResource.existing(REST_LOG, restLogId, 0,
+                new RestLogState(Instant.parse("2026-12-13T09:00:00Z"), programId, itemId, "PPL", 3)));
     }
 }

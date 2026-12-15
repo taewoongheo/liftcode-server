@@ -27,6 +27,8 @@ public class WorkoutLog extends TrainingLog {
 
     public static final int MAX_NOTES_LENGTH = 500;
 
+    private Instant startedAt;
+
     private UUID sourceWorkoutId;
 
     private String workoutNameSnapshot;
@@ -40,10 +42,11 @@ public class WorkoutLog extends TrainingLog {
     @OrderBy("position ASC")
     private List<ExerciseLog> exerciseLogs = new ArrayList<>();
 
-    public WorkoutLog(UUID id, User user, Instant startedAt, Instant completedAt, @Nullable ProgramSnapshot programSnapshot,
+    public WorkoutLog(UUID id, User user, @NonNull Instant startedAt, Instant completedAt, @Nullable ProgramSnapshot programSnapshot,
                       @NonNull UUID sourceWorkoutId, @NonNull String workoutNameSnapshot, int durationSeconds,
                       @NonNull String notes) {
-        super(id, user, startedAt, completedAt, programSnapshot);
+        super(id, user, completedAt, programSnapshot);
+        this.startedAt = startedAt;
         this.sourceWorkoutId = sourceWorkoutId;
         this.workoutNameSnapshot = workoutNameSnapshot;
         this.durationSeconds = durationSeconds;

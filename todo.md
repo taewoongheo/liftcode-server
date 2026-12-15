@@ -86,7 +86,8 @@ FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 �
 ### 14. 운동 기록을 동기화한다
 
 - [x] WORKOUT_LOG 를 운동과 세트를 담은 자원 하나로 만들었다(`docs/sync-push-workout-log.md`). 생성만 받고, 버전은 늘 0 이다. 사용자를 지우면 기록이 함께 지워진다.
-- [ ] 휴식일 완료를 REST_LOG 로 동기화한다. 지금은 클라이언트가 PROGRAM_RUN 의 `restCompletions` 로 보내는데, 서버에는 PROGRAM_RUN 이 없어 거절한다.
+- [x] 휴식일 완료를 REST_LOG 로 동기화했다(`docs/sync-push-rest-log.md`). 완료 시각과 프로그램 정보만 받고, 시작 시각은 없다.
+- [ ] 클라이언트가 휴식일 완료를 PROGRAM_RUN 의 `restCompletions` 대신 REST_LOG 생성으로 보내게 한다.
 
 ### 15. 워밍업, 신체, 목표, 설정을 동기화한다
 

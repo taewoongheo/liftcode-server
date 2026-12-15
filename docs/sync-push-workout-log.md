@@ -89,7 +89,7 @@ A log has no version, since nothing changes it. Sync reports version 0 for every
 
 1. If the operation ID was already applied, return the stored result.
 2. Reject the request with 400 if the change kind is not `CREATE`, `baseVersion` is set, a key is missing or unknown, or a value breaks a rule above.
-3. If a log with the ID exists, reject the request with 400 when it belongs to another user, and otherwise respond with `CONFLICT` and version 0.
+3. If a log with the ID exists, reject the request with 400 when it belongs to another user or is a rest log, and otherwise respond with `CONFLICT` and version 0.
 4. Reject the request with 400 if another log already uses one of the exercise or set IDs.
 5. Save the log, its exercises, and its sets, and record the create with every value, the names trimmed.
 

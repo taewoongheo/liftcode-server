@@ -23,8 +23,8 @@ A standalone workout is a program with one workout. The server stores and syncs 
 
 - Store the current progress boundary in nullable `programs.progress_started_at` (`timestamptz`). Null means the program has not started. Set it on the first start and replace it on each restart; preserve previous training logs. Omit `program_runs` from the new server schema. When implementing scheduling, derive the next item from completions belonging to the current progress period and the current program order. Start at the first item when there is no completion and wrap after the last item. Scheduling and client migration remain to be implemented.
 - Migrate workout completion details and rest completions into `training_logs` with type `WORKOUT` or `REST`. Repoint exercise logs to `training_log_id`. Preserve the program ID, item ID, program name, and item position at completion, also for a standalone workout, which is a program.
-- Sync a completed workout as one `WORKOUT_LOG` create with its exercises and sets inside it, and with the program ID, item ID, program name, and item position in its values, instead of sending the program item through a `PROGRAM_RUN` update's `workoutCompletions` (`docs/sync-push-workout-log.md`). Rest completions are not synced yet: the server has no `PROGRAM_RUN` resource type and rejects the client's `restCompletions` update, so they stay on the client until rest logs are synced.
-- Capture and sync both `started_at` and `completed_at` for rest entries. Existing client rest records contain only `completed_at`; handling missing historical start times remains a migration decision.
+- Sync a completed workout as one `WORKOUT_LOG` create with its exercises and sets inside it, and with the program ID, item ID, program name, and item position in its values, instead of sending the program item through a `PROGRAM_RUN` update's `workoutCompletions` (`docs/sync-push-workout-log.md`).
+- Sync a completed rest day as one `REST_LOG` create with `completedAt`, the program ID, item ID, program name, and item position, instead of sending `restCompletions` in a `PROGRAM_RUN` update, which the server rejects (`docs/sync-push-rest-log.md`). A rest log has no start time: the user only marks the day as completed, and existing client records hold only that time. `training_logs.started_at` is null for a `REST` log and required for a `WORKOUT` log.
 - Update scheduling and sync to read completion history from the logs.
 
 ## Selected program and default gym
@@ -143,6 +143,22 @@ Reset a customization by deleting its scheme, instead of sending null steps. Res
   ```
 
 - The log tables dropped `version`, `updated_at`, and `sort_key` for an integer `position`, and their foreign keys now cascade from `users` down to `set_logs`. `ddl-auto=update` keeps the old columns, and the not-null `sort_key` fails every insert, so rebuild `training_logs`, `exercise_logs`, and `set_logs` in a database created before this change.
+- `training_logs.started_at` became nullable for rest logs. `ddl-auto=update` keeps it not null, which fails every `REST_LOG` create with 500, so run this in a database created before this change:
+
+  ```sql
+  ALTER TABLE training_logs
+      ALTER COLUMN started_at DROP NOT NULL,
+      DROP CONSTRAINT training_logs_workout_details,
+      ADD CONSTRAINT training_logs_workout_details CHECK (
+          type <> 'WORKOUT' OR (
+              workout_name_snapshot IS NOT NULL AND length(trim(workout_name_snapshot)) BETWEEN 1 AND 40
+              AND duration_seconds IS NOT NULL AND duration_seconds >= 0
+              AND notes IS NOT NULL
+              AND source_workout_id IS NOT NULL
+              AND started_at IS NOT NULL
+          )
+      );
+  ```
 
 ## Server versions
 
