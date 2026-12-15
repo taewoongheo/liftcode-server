@@ -4,7 +4,7 @@
 
 ## Request
 
-Updates use the same endpoint and request shape as creates: `POST /sync/{userId}`.
+Updates use the same endpoint and request shape as creates: `POST /sync`.
 
 ```json
 {

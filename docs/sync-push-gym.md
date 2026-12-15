@@ -4,7 +4,7 @@
 
 ## Request
 
-Gyms use the same endpoint and request shape as other resources: `POST /sync/{userId}`.
+Gyms use the same endpoint and request shape as other resources: `POST /sync`.
 
 ```json
 {

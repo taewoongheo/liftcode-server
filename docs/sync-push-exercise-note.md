@@ -4,7 +4,7 @@
 
 ## Request
 
-Notes use the same endpoint and request shape as other resources: `POST /sync/{userId}`.
+Notes use the same endpoint and request shape as other resources: `POST /sync`.
 
 ```json
 {

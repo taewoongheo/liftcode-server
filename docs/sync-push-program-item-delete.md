@@ -9,7 +9,7 @@ An item is deleted in one of two ways:
 
 ## Deleting one item
 
-Deletes use the same endpoint and request shape as creates: `POST /sync/{userId}`.
+Deletes use the same endpoint and request shape as creates: `POST /sync`.
 
 ```json
 {

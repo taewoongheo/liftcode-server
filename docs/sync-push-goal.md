@@ -4,7 +4,7 @@
 
 ## Request
 
-Goals use the same endpoint and request shape as other resources: `POST /sync/{userId}`.
+Goals use the same endpoint and request shape as other resources: `POST /sync`.
 
 ```json
 {
