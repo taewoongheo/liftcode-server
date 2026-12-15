@@ -63,7 +63,7 @@ If the delete had removed the row, the tablet's update would name a missing row 
 4. For an update, reject the request with 400 if the selection does not exist or belongs to another user. If `baseVersion` differs from its version, respond with `CONFLICT` and its version.
 5. For a create, respond with `CONFLICT` and the stored selection if the user already has one. Two devices that each make the first selection offline push two IDs, and the one that reached the server first stays. An operation that creates two by itself is rejected with 400.
 6. When applying the selection, reject the request with 400 if the program or gym does not exist, including one that another device deleted, or belongs to another user. Programs and gyms are applied first, so one operation can create a program and select it, in any order.
-7. Skip the selection and record nothing for it if the same operation deletes the program or gym it selects.
+7. Skip the selection and record nothing for it if the same operation deletes the program or gym it selects. A skipped create stores no row, so a later update of that selection gets 400. Send the two in separate operations.
 8. Save the selection. A create starts at version 0. An update increases the version by 1 only when the selection changes.
 
 ## Pull

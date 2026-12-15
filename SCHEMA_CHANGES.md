@@ -33,7 +33,8 @@ The server keeps the selected program in `program_selections` and the default gy
 
 - Send the program's ID instead of `active_program_run_id`, as the server has no program runs. Migrate an existing selection to the program of its active run.
 - Create the row with a random UUID on the first selection and update it afterwards, with null for no selection. The local tables keep a single row with `id = 1`, so they need a column for the server resource ID.
-- When the user deletes the selected program or gym, send only its `DELETE`. Stop sending the `program_state` or `gym_settings` change that clears the selection. The server still accepts the two together.
+- When the user deletes the selected program or gym, send only its `DELETE`. Stop sending the `program_state` or `gym_settings` change that clears the selection.
+- Send a selection and the `DELETE` of the program or gym it selects in separate operations, as the client does now. In one operation, the server skips the selection, so a first selection is not stored and every later update of it gets 400.
 - When the client pulls the `DELETE` of a program or gym, empty a local selection of it, as the local `ON DELETE SET NULL` already does. Keep a pending change that selects another program or gym: a selection is not below its program, so the rule that drops pending changes below a deleted parent does not apply to it. Drop a pending change that selects the deleted one.
 - After a `CONFLICT` on a create, drop the create and keep the pulled selection.
 - `ddl-auto=update` creates the two tables but keeps the old columns on `users`. No code ever wrote them. Remove them from a database created before this change:
