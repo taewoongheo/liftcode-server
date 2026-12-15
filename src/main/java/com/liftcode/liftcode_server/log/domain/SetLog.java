@@ -23,6 +23,8 @@ import static jakarta.persistence.FetchType.LAZY;
 @Entity
 @Immutable
 @Table(name = "set_logs",
+        // Deleting a set looks up its child sets. Without the index each deleted set reads the whole table.
+        indexes = @Index(name = "set_logs_parent_set_log_id_idx", columnList = "parent_set_log_id"),
         uniqueConstraints = @UniqueConstraint(columnNames = {"exercise_log_id", "position"}),
         check = @CheckConstraint(name = "set_logs_not_own_parent", constraint = "parent_set_log_id <> id"))
 @Getter
