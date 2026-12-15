@@ -5,7 +5,8 @@
 ## Overview
 
 - The app signs in with Google Sign-In and sends the Google ID token to `POST /auth/google`. The server verifies the token and returns an access token and a refresh token.
-- Every other request sends `Authorization: Bearer <accessToken>`. The server reads the user from the token. A request without a valid token gets 401.
+- Every request except `POST /auth/google`, `POST /auth/refresh`, and `POST /auth/logout` sends `Authorization: Bearer <accessToken>`. The server reads the user from the token. A request without a valid token gets 401.
+- Those three requests must not send an `Authorization` header. The server checks any access token it receives, even where none is needed, so an expired one gets 401 before the refresh or the sign-out runs.
 - An access token expires after 15 minutes. When a request gets 401, the app calls `POST /auth/refresh` and retries the request with the new access token.
 - A refresh token does not expire and is not rotated. It stops working when its device signs out or when the user signs out of every device. A user stays signed in until they sign out.
 - Signing out does not revoke the access tokens already issued. They keep working until they expire. The server also allows 60 seconds of clock skew when it checks `exp`, so a sign-out takes up to 16 minutes to reach every request.

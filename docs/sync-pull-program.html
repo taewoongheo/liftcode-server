@@ -82,14 +82,13 @@
     <td>
       Other resource types. Each new handler adds its own state.<br>
       Initial sync (the first full download)<br>
-      Acknowledgement (<code>ackOnly</code>) and pruning the change log<br>
-      Authentication. The user comes from the path, as in push.
+      Acknowledgement (<code>ackOnly</code>) and pruning the change log
     </td>
   </tr>
 </table>
 
 <h2 id="request">2. Request <span class="chip">Proposed</span></h2>
-<p><code>POST /sync/pull</code>. The body is what the client already sends.</p>
+<p><code>POST /sync/pull</code> with <code>Authorization: Bearer &lt;accessToken&gt;</code>. The server reads the user from the token (<a href="auth.md">auth.md</a>). The body is what the client already sends.</p>
 <pre><code>{
   "deviceId": "2423f517-3d19-4846-9579-db7279d4c9d7",
   "afterSequence": 50
