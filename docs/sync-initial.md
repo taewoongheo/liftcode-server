@@ -54,7 +54,7 @@ The resources come from the tables and not from `sync_change_log`, so they stay 
 
 In one local transaction, delete the data of any other account on the device, insert the resources, and save `lastSequence`. Then pull from `lastSequence`. If the request fails or the app stops before the transaction commits, send the request again.
 
-Data made as a guest is not deleted. The app queues it as creates and pushes it after the first sync.
+Data made as a guest is not deleted. The app queues it as creates and pushes it after the first sync. Some resources exist once for each user or key, such as the default warmup scheme or the note on an exercise. When the account already has one, keep the account's and drop the guest's create before the push, as `applyPull` does now. Otherwise the server answers the create with `CONFLICT` and stops there, and the creates after it wait for another pull and push.
 
 ## Differences from the current client
 
