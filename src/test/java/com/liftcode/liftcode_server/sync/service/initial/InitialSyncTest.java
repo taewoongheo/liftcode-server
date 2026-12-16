@@ -129,6 +129,31 @@ class InitialSyncTest extends SyncPullTestSupport {
     }
 
     @Test
+    @DisplayName("자원이 쿼리 하나의 파라미터 한도보다 많아도 첫 동기화와 pull 이 모두 내려준다")
+    void readMoreResourcesThanQueryParameters() {
+        User user = newUser();
+        // PostgreSQL takes at most 65,535 parameters in a statement.
+        int count = 70_000;
+        em.createNativeQuery("""
+                insert into body_measurements
+                    (id, user_id, version, measured_at, measured_on, weight_kg, created_at, updated_at)
+                select gen_random_uuid(), :userId, 0, now(), current_date, 70, now(), now()
+                from generate_series(1, :count)
+                """).setParameter("userId", user.getId()).setParameter("count", count).executeUpdate();
+        em.createNativeQuery("""
+                insert into sync_change_log (user_id, operation_id, device_id, occurred_at, created_at, changes)
+                select user_id, gen_random_uuid(), gen_random_uuid(), now(), now(), jsonb_agg(jsonb_build_object(
+                    'resourceType', 'BODY_MEASUREMENT', 'resourceId', id, 'changeKind', 'CREATE', 'version', 0,
+                    'values', '{}'\\:\\:jsonb))
+                from body_measurements where user_id = :userId group by user_id
+                """).setParameter("userId", user.getId()).executeUpdate();
+        flushAndClear();
+
+        assertThat(readAll(user).resources()).hasSize(count);
+        assertThat(pull(user, UUID.randomUUID(), 0L).resources()).hasSize(count);
+    }
+
+    @Test
     @DisplayName("삭제된 계정이면 거부한다")
     void rejectDeletedUser() {
         assertThatThrownBy(() -> syncService.readAll(UUID.randomUUID())).isInstanceOf(UnauthenticatedException.class);

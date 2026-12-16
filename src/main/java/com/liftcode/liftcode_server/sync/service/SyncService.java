@@ -54,6 +54,9 @@ import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.CONFLICT;
 @Transactional(readOnly = true)
 public class SyncService {
 
+    /** PostgreSQL takes at most 65,535 parameters in a statement, and each ID is one. */
+    private static final int MAX_IDS_PER_READ = 10_000;
+
     private final SyncChangeLogRepository syncChangeLogRepository;
     private final SyncDeviceStateRepository syncDeviceStateRepository;
     private final UserRepository userRepository;
@@ -140,7 +143,7 @@ public class SyncService {
             if (ids.isEmpty()) {
                 continue;
             }
-            Map<UUID, PullResource> states = handler.readStates(user, type, ids).stream()
+            Map<UUID, PullResource> states = readStates(handler, user, type, ids).stream()
                     .collect(Collectors.toMap(PullResource::resourceId, Function.identity()));
             ids.forEach(id -> resources.add(states.get(id)));
         }
@@ -217,6 +220,16 @@ public class SyncService {
                 changes);
     }
 
+    /** Reads the states a limited number of IDs at a time. The user's lock keeps the reads at one point in time. */
+    private static List<PullResource> readStates(SyncHandler handler, User user, SyncResourceType type, List<UUID> ids) {
+        List<PullResource> states = new ArrayList<>();
+        for (int from = 0; from < ids.size(); from += MAX_IDS_PER_READ) {
+            int to = Math.min(from + MAX_IDS_PER_READ, ids.size());
+            states.addAll(handler.readStates(user, type, ids.subList(from, to)));
+        }
+        return states;
+    }
+
     /**
      * Returns one current state for each resource the entries changed, in the order they first appear.
      * A resource that still exists gets its stored state from its handler. A deleted one gets its
@@ -253,7 +266,7 @@ public class SyncService {
             if (handler == null) {
                 throw new IllegalStateException("No handler for a logged resource type: " + type);
             }
-            for (PullResource state : handler.readStates(user, type, ids)) {
+            for (PullResource state : readStates(handler, user, type, ids)) {
                 existingStates.put(new ResourceKey(state.resourceType(), state.resourceId()), state);
             }
         });
