@@ -38,7 +38,8 @@ public class WarmupDefaultScheme extends VersionedEntity {
     private User user;
 
     @ElementCollection
-    @CollectionTable(name = "warmup_default_steps", joinColumns = @JoinColumn(name = "scheme_id"))
+    @CollectionTable(name = "warmup_default_steps", joinColumns = @JoinColumn(name = "scheme_id"),
+            indexes = @Index(name = "warmup_default_steps_scheme_id_idx", columnList = "scheme_id"))
     @OrderColumn(name = "position", nullable = false, columnDefinition = "integer check (position >= 0)")
     @OnDelete(action = OnDeleteAction.CASCADE)
     private List<WarmupStep> steps = new ArrayList<>();

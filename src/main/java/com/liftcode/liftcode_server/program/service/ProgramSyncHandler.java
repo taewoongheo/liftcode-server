@@ -311,6 +311,16 @@ class ProgramSyncHandler implements SyncHandler {
     }
 
     @Override
+    public List<UUID> findIds(User user) {
+        return programRepository.findIds(user);
+    }
+
+    @Override
+    public List<UUID> findIds(User user, SyncResourceType resourceType) {
+        return resourceType == PROGRAM ? findIds(user) : selectionRepository.findIds(user);
+    }
+
+    @Override
     public List<PullResource> readStates(User user, List<UUID> resourceIds) {
         // ID 는 이 사용자의 change log 에서 왔지만, 삭제된 ID 를 다른 사용자가 다시 만들었을 수 있어 소유자를 확인한다.
         return programRepository.findAllById(resourceIds).stream()

@@ -30,7 +30,7 @@ import static jakarta.persistence.FetchType.LAZY;
 @Immutable
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
 @DiscriminatorColumn(name = "type")
-@Table(name = "training_logs", check = {
+@Table(name = "training_logs", indexes = @Index(name = "training_logs_user_id_idx", columnList = "user_id"), check = {
         @CheckConstraint(name = "training_logs_time_order", constraint = "completed_at >= started_at"),
         @CheckConstraint(name = "training_logs_program_snapshot", constraint =
                 "num_nulls(program_id, program_item_id, program_name_snapshot, item_position_snapshot) in (0, 4)"),

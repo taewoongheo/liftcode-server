@@ -8,6 +8,7 @@ import com.liftcode.liftcode_server.sync.domain.SyncDeviceState;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
+import com.liftcode.liftcode_server.sync.dto.initial.InitialSyncResponse;
 import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
 import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
 import com.liftcode.liftcode_server.sync.dto.pull.PullRequest;
@@ -35,6 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
@@ -51,6 +53,9 @@ import static com.liftcode.liftcode_server.sync.dto.push.PushStatus.CONFLICT;
 @Service
 @Transactional(readOnly = true)
 public class SyncService {
+
+    /** PostgreSQL takes at most 65,535 parameters in a statement, and each ID is one. */
+    private static final int MAX_IDS_PER_READ = 10_000;
 
     private final SyncChangeLogRepository syncChangeLogRepository;
     private final SyncDeviceStateRepository syncDeviceStateRepository;
@@ -111,6 +116,38 @@ public class SyncService {
         }
 
         return new PushResponse(results);
+    }
+
+    /**
+     * Returns everything the user has, for a device that has none of it: one that signs in for the first time, or
+     * again after a sign-out or with another account. The device replaces its local data with the resources and pulls
+     * from {@code lastSequence} on. The resources come from the tables, not from the change log, so they are complete
+     * even when old entries of the log are gone.
+     */
+    @Transactional
+    public InitialSyncResponse readAll(UUID userId) {
+        // A push takes this lock in exclusive mode, so none commits between the reads below. If one did, lastSequence
+        // could cover a change that the resources lack, and the device would never receive it.
+        User user = userRepository.findForShareById(userId).orElseThrow(
+                () -> new UnauthenticatedException("The user was deleted"));
+
+        List<PullResource> resources = new ArrayList<>();
+        // In declaration order, a parent comes before its children.
+        for (SyncResourceType type : SyncResourceType.values()) {
+            SyncHandler handler = handlers.get(type);
+            // Nothing is stored of a type without a handler.
+            if (handler == null) {
+                continue;
+            }
+            List<UUID> ids = handler.findIds(user, type);
+            if (ids.isEmpty()) {
+                continue;
+            }
+            Map<UUID, PullResource> states = readStates(handler, user, type, ids).stream()
+                    .collect(Collectors.toMap(PullResource::resourceId, Function.identity()));
+            ids.forEach(id -> resources.add(states.get(id)));
+        }
+        return new InitialSyncResponse(syncChangeLogRepository.findLatestSequence(user), resources);
     }
 
     /**
@@ -183,6 +220,16 @@ public class SyncService {
                 changes);
     }
 
+    /** Reads the states a limited number of IDs at a time. The user's lock keeps the reads at one point in time. */
+    private static List<PullResource> readStates(SyncHandler handler, User user, SyncResourceType type, List<UUID> ids) {
+        List<PullResource> states = new ArrayList<>();
+        for (int from = 0; from < ids.size(); from += MAX_IDS_PER_READ) {
+            int to = Math.min(from + MAX_IDS_PER_READ, ids.size());
+            states.addAll(handler.readStates(user, type, ids.subList(from, to)));
+        }
+        return states;
+    }
+
     /**
      * Returns one current state for each resource the entries changed, in the order they first appear.
      * A resource that still exists gets its stored state from its handler. A deleted one gets its
@@ -219,7 +266,7 @@ public class SyncService {
             if (handler == null) {
                 throw new IllegalStateException("No handler for a logged resource type: " + type);
             }
-            for (PullResource state : handler.readStates(user, type, ids)) {
+            for (PullResource state : readStates(handler, user, type, ids)) {
                 existingStates.put(new ResourceKey(state.resourceType(), state.resourceId()), state);
             }
         });

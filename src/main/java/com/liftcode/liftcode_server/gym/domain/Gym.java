@@ -8,6 +8,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
@@ -19,7 +20,7 @@ import java.util.UUID;
 import static jakarta.persistence.FetchType.LAZY;
 
 @Entity
-@Table(name = "gyms")
+@Table(name = "gyms", indexes = @Index(name = "gyms_user_id_idx", columnList = "user_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Gym extends VersionedEntity {
@@ -44,6 +45,7 @@ public class Gym extends VersionedEntity {
     private String name;
 
     @ElementCollection
+    @BatchSize(size = 100)
     @CollectionTable(name = "gym_exercises", joinColumns = @JoinColumn(name = "gym_id"),
             indexes = @Index(columnList = "exercise_id, gym_id"))
     @Column(name = "exercise_id", nullable = false, check = @CheckConstraint(constraint = "length(trim(exercise_id)) > 0"))
@@ -51,6 +53,7 @@ public class Gym extends VersionedEntity {
     private Set<String> exerciseIds = new HashSet<>();
 
     @ElementCollection
+    @BatchSize(size = 100)
     @CollectionTable(name = "gym_equipment", joinColumns = @JoinColumn(name = "gym_id"))
     @Column(name = "equipment_id", nullable = false, check = @CheckConstraint(constraint = "length(trim(equipment_id)) > 0"))
     @OnDelete(action = OnDeleteAction.CASCADE)

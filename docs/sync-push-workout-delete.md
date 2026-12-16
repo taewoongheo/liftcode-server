@@ -58,7 +58,7 @@ Pull returns the deleted workout from its `DELETE`, as it does a deleted program
 
 `workouts.program_item_id` has `ON DELETE CASCADE`, so deleting an item, or a program and with it its items, deletes their workouts. The change log gets only the item's or the program's `DELETE`, and pull returns no state for the deleted workouts, as for items deleted with their program (`sync-push-program-item-delete.md`).
 
-A client deletes the workouts locally when it applies the item's or the program's `DELETE`. Its SQLite schema does not do this, because `program_items.workout_id` points from the item to the workout (see `SCHEMA_CHANGES.md`).
+A client deletes the workouts locally when it applies the item's or the program's `DELETE`. Its SQLite schema does this with the same cascade, because `workouts.program_item_id` points from the workout to the item.
 
 ## Differences from the current client
 

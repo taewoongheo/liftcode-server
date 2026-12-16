@@ -58,6 +58,17 @@ public interface SyncHandler {
     }
 
     /**
+     * Returns the ID of every resource of this type that the user has, for a device's first sync. A resource that
+     * belongs to another one of the type, such as a set of a drop group, comes after it.
+     */
+    List<UUID> findIds(User user);
+
+    /** Returns the IDs of one of the handler's types. A handler of several types overrides it. */
+    default List<UUID> findIds(User user, SyncResourceType resourceType) {
+        return findIds(user);
+    }
+
+    /**
      * Returns the current state of each listed resource that the user still has.
      * A deleted or missing ID is left out, and {@link SyncService} builds its state from the change log.
      */

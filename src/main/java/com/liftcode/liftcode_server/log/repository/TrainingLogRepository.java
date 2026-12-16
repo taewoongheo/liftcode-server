@@ -18,4 +18,10 @@ public interface TrainingLogRepository extends JpaRepository<TrainingLog, UUID> 
 
     @Query("select l from RestLog l where l.user = :user and l.id in :ids")
     List<RestLog> findRestLogs(User user, Collection<UUID> ids);
+
+    @Query("select w.id from WorkoutLog w where w.user = :user")
+    List<UUID> findWorkoutLogIds(User user);
+
+    @Query("select r.id from RestLog r where r.user = :user")
+    List<UUID> findRestLogIds(User user);
 }

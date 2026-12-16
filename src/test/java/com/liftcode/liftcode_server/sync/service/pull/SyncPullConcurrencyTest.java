@@ -1,5 +1,6 @@
 package com.liftcode.liftcode_server.sync.service.pull;
 
+import com.liftcode.liftcode_server.sync.dto.initial.InitialSyncResponse;
 import com.liftcode.liftcode_server.sync.dto.pull.PullRequest;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResponse;
 import com.liftcode.liftcode_server.sync.dto.push.PushChange;
@@ -27,6 +28,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Supplier;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.PROGRAM;
@@ -36,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
- * Verifies that a pull reads the change log and the resource rows at one point in time.
+ * Verifies that a pull, or a first sync, reads the change log and the resource rows at one point in time.
  * The transactions must actually compete, so the test runs without a test transaction
  * and deletes the data it creates.
  */
@@ -79,29 +81,45 @@ class SyncPullConcurrencyTest {
     @Test
     @DisplayName("pull 트랜잭션이 끝나기 전에는 같은 사용자의 push 가 커밋하지 못하고 기다린다")
     void pushWaitsForPull() throws Exception {
-        CountDownLatch pulled = new CountDownLatch(1);
-        CountDownLatch finishPull = new CountDownLatch(1);
+        PullResponse response = readWhilePushWaits(
+                () -> syncService.pull(user.getId(), new PullRequest(UUID.randomUUID(), 0L)));
+
+        assertThat(response.operations()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("첫 동기화 트랜잭션이 끝나기 전에는 같은 사용자의 push 가 커밋하지 못하고 기다린다")
+    void pushWaitsForInitialSync() throws Exception {
+        InitialSyncResponse response = readWhilePushWaits(() -> syncService.readAll(user.getId()));
+
+        assertThat(response).isEqualTo(new InitialSyncResponse(0, List.of()));
+    }
+
+    /** Runs the read, checks that a push waits while its transaction is open, and returns what it read. */
+    private <T> T readWhilePushWaits(Supplier<T> read) throws Exception {
+        CountDownLatch hasRead = new CountDownLatch(1);
+        CountDownLatch finishRead = new CountDownLatch(1);
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
         try {
-            Future<PullResponse> pull = executor.submit(() -> transaction.execute(status -> {
-                PullResponse response = syncService.pull(user.getId(), new PullRequest(UUID.randomUUID(), 0L));
-                pulled.countDown();
-                await(finishPull);
+            Future<T> reading = executor.submit(() -> transaction.execute(status -> {
+                T response = read.get();
+                hasRead.countDown();
+                await(finishRead);
                 return response;
             }));
-            assertThat(pulled.await(TIMEOUT_SECONDS, SECONDS)).isTrue();
+            assertThat(hasRead.await(TIMEOUT_SECONDS, SECONDS)).isTrue();
 
             Future<PushResponse> push = executor.submit(() -> syncService.push(user.getId(), createProgramRequest()));
             awaitLockWait();
             assertThat(push.isDone()).isFalse();
 
-            finishPull.countDown();
+            finishRead.countDown();
 
-            assertThat(pull.get(TIMEOUT_SECONDS, SECONDS).operations()).isEmpty();
             assertThat(push.get(TIMEOUT_SECONDS, SECONDS).results().get(0).status()).isEqualTo(APPLIED);
+            return reading.get(TIMEOUT_SECONDS, SECONDS);
         } finally {
-            finishPull.countDown();
+            finishRead.countDown();
         }
     }
 
@@ -118,13 +136,13 @@ class SyncPullConcurrencyTest {
             }
             Thread.sleep(10);
         }
-        fail("push 가 pull 의 락을 기다리지 않았습니다.");
+        fail("push 가 읽기의 락을 기다리지 않았습니다.");
     }
 
     private static void await(CountDownLatch latch) {
         try {
             if (!latch.await(TIMEOUT_SECONDS, SECONDS)) {
-                throw new IllegalStateException("pull 종료 신호를 받지 못했습니다.");
+                throw new IllegalStateException("읽기 종료 신호를 받지 못했습니다.");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

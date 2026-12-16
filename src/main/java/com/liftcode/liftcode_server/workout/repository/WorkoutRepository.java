@@ -15,4 +15,7 @@ public interface WorkoutRepository extends JpaRepository<Workout, UUID> {
     /** Returns the user's workouts of the listed program items. */
     @Query("select w from Workout w where w.programItem.id in :itemIds and w.user = :user")
     List<Workout> findAllForItems(@Param("user") User user, @Param("itemIds") Collection<UUID> itemIds);
+
+    @Query("select w.id from Workout w where w.user = :user")
+    List<UUID> findIds(User user);
 }

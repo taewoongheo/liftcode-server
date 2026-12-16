@@ -15,4 +15,7 @@ public interface GymEquipmentWeightSettingRepository extends JpaRepository<GymEq
     /** Returns the weight settings of the listed gyms that the user owns. */
     @Query("select s from GymEquipmentWeightSetting s where s.gym.id in :gymIds and s.gym.user = :user")
     List<GymEquipmentWeightSetting> findAllForGyms(@Param("user") User user, @Param("gymIds") Collection<UUID> gymIds);
+
+    @Query("select g.id from GymEquipmentWeightSetting g where g.gym.user = :user")
+    List<UUID> findIds(User user);
 }

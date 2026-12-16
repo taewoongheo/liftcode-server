@@ -15,4 +15,7 @@ public interface ProgramItemRepository extends JpaRepository<ProgramItem, UUID> 
     /** Returns the items of the listed programs that belong to the user. */
     @Query("select i from ProgramItem i where i.program.id in :programIds and i.program.user = :user")
     List<ProgramItem> findAllInPrograms(@Param("user") User user, @Param("programIds") Collection<UUID> programIds);
+
+    @Query("select p.id from ProgramItem p where p.program.user = :user")
+    List<UUID> findIds(User user);
 }
