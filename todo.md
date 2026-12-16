@@ -57,6 +57,8 @@
 
 활성 기기가 모두 받은 항목만 지우고, 그보다 뒤처진 기기는 initial sync 로 스냅샷을 다시 받게 한다. 기기마다 받은 지점은 pull 이 `sync_device_states.last_pulled_sequence` 에 기록하고, `last_seen_at` 으로 오래 쓰지 않은 기기를 기준에서 뺀다. Supabase 는 최근 90일 안에 활동한 기기만 기준으로 삼았다. 정리하면 pull 의 "커서가 마지막 sequence 보다 앞선다" 검사가 틀려진다. 지금은 남은 로그의 `max(sequence)` 와 비교하므로, 로그를 모두 지운 사용자는 0 이 되어 정상 커서를 거부한다. 정리할 때 사용자의 마지막 sequence 를 따로 기록해야 한다.
 
+첫 동기화는 만들었다(`docs/sync-initial.md`). 첫 동기화는 기기를 기록하지 않고 첫 pull 이 기록하므로, 그 사이에 정리가 일어나면 받지 못한 항목이 지워질 수 있다. 어디까지 지웠는지도 사용자마다 기록하고, pull 의 커서가 그보다 앞이면 첫 동기화를 다시 하게 한다.
+
 ### 10. 삭제의 적용 순서를 정한다
 
 - [x] 한 operation 에서 부모 DELETE 가 먼저 지운 자식의 변경은 건너뛴다. 순서를 change kind 별로 나누면 초기화 뒤 같은 키로 다시 만드는 operation(DELETE 뒤 CREATE)이 unique 에 걸려서, 순서는 그대로 두었다.

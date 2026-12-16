@@ -1,6 +1,7 @@
 package com.liftcode.liftcode_server.sync.controller;
 
 import com.liftcode.liftcode_server.auth.CurrentUserId;
+import com.liftcode.liftcode_server.sync.dto.initial.InitialSyncResponse;
 import com.liftcode.liftcode_server.sync.dto.pull.PullRequest;
 import com.liftcode.liftcode_server.sync.dto.pull.PullResponse;
 import com.liftcode.liftcode_server.sync.dto.push.PushRequest;
@@ -23,6 +24,11 @@ import java.util.UUID;
 public class SyncController {
 
     private final SyncService syncService;
+
+    @PostMapping("/sync/initial")
+    public ResponseEntity<InitialSyncResponse> readAll(@CurrentUserId UUID userId) {
+        return ResponseEntity.ok(syncService.readAll(userId));
+    }
 
     @PostMapping("/sync/pull")
     public ResponseEntity<PullResponse> pull(

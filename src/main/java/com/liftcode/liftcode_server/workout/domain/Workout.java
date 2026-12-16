@@ -19,7 +19,7 @@ import static jakarta.persistence.CascadeType.ALL;
 import static jakarta.persistence.FetchType.LAZY;
 
 @Entity
-@Table(name = "workouts")
+@Table(name = "workouts", indexes = @Index(name = "workouts_user_id_idx", columnList = "user_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Workout extends VersionedEntity {

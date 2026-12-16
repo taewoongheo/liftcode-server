@@ -193,6 +193,11 @@ class BodyMeasurementSyncHandler implements SyncHandler {
     }
 
     @Override
+    public List<UUID> findIds(User user) {
+        return measurementRepository.findIds(user);
+    }
+
+    @Override
     public List<PullResource> readStates(User user, List<UUID> resourceIds) {
         // The IDs come from this user's change log, but another user may have created a deleted ID again.
         return measurementRepository.findAllById(resourceIds).stream()

@@ -16,7 +16,7 @@ import java.util.UUID;
 import static jakarta.persistence.FetchType.LAZY;
 
 @Entity
-@Table(name = "programs")
+@Table(name = "programs", indexes = @Index(name = "programs_user_id_idx", columnList = "user_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Program extends VersionedEntity {

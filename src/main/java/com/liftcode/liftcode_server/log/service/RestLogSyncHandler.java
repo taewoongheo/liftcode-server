@@ -107,6 +107,11 @@ class RestLogSyncHandler implements SyncHandler {
     }
 
     @Override
+    public List<UUID> findIds(User user) {
+        return trainingLogRepository.findRestLogIds(user);
+    }
+
+    @Override
     public List<PullResource> readStates(User user, List<UUID> resourceIds) {
         // The IDs come from this user's change log, but another user may have created the same random ID.
         return trainingLogRepository.findRestLogs(user, resourceIds).stream()

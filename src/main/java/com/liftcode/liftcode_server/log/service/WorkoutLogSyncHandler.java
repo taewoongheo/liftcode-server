@@ -273,6 +273,11 @@ class WorkoutLogSyncHandler implements SyncHandler {
     }
 
     @Override
+    public List<UUID> findIds(User user) {
+        return trainingLogRepository.findWorkoutLogIds(user);
+    }
+
+    @Override
     public List<PullResource> readStates(User user, List<UUID> resourceIds) {
         // The IDs come from this user's change log, but another user may have created the same random ID.
         List<WorkoutLog> logs = trainingLogRepository.findWorkoutLogs(user, resourceIds);

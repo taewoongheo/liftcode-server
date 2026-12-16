@@ -8,6 +8,7 @@ import com.liftcode.liftcode_server.sync.domain.SyncDeviceState;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChange;
 import com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind;
 import com.liftcode.liftcode_server.sync.domain.change.SyncResourceType;
+import com.liftcode.liftcode_server.sync.dto.initial.InitialSyncResponse;
 import com.liftcode.liftcode_server.sync.dto.pull.PullChange;
 import com.liftcode.liftcode_server.sync.dto.pull.PullOperation;
 import com.liftcode.liftcode_server.sync.dto.pull.PullRequest;
@@ -35,6 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.DELETE;
@@ -111,6 +113,38 @@ public class SyncService {
         }
 
         return new PushResponse(results);
+    }
+
+    /**
+     * Returns everything the user has, for a device that has none of it: one that signs in for the first time, or
+     * again after a sign-out or with another account. The device replaces its local data with the resources and pulls
+     * from {@code lastSequence} on. The resources come from the tables, not from the change log, so they are complete
+     * even when old entries of the log are gone.
+     */
+    @Transactional
+    public InitialSyncResponse readAll(UUID userId) {
+        // A push takes this lock in exclusive mode, so none commits between the reads below. If one did, lastSequence
+        // could cover a change that the resources lack, and the device would never receive it.
+        User user = userRepository.findForShareById(userId).orElseThrow(
+                () -> new UnauthenticatedException("The user was deleted"));
+
+        List<PullResource> resources = new ArrayList<>();
+        // In declaration order, a parent comes before its children.
+        for (SyncResourceType type : SyncResourceType.values()) {
+            SyncHandler handler = handlers.get(type);
+            // Nothing is stored of a type without a handler.
+            if (handler == null) {
+                continue;
+            }
+            List<UUID> ids = handler.findIds(user, type);
+            if (ids.isEmpty()) {
+                continue;
+            }
+            Map<UUID, PullResource> states = handler.readStates(user, type, ids).stream()
+                    .collect(Collectors.toMap(PullResource::resourceId, Function.identity()));
+            ids.forEach(id -> resources.add(states.get(id)));
+        }
+        return new InitialSyncResponse(syncChangeLogRepository.findLatestSequence(user), resources);
     }
 
     /**

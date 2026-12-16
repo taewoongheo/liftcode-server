@@ -16,4 +16,7 @@ public interface WorkoutExerciseRepository extends JpaRepository<WorkoutExercise
     @Query("select e from WorkoutExercise e where e.workout.id in :workoutIds and e.workout.user = :user")
     List<WorkoutExercise> findAllInWorkouts(@Param("user") User user,
                                             @Param("workoutIds") Collection<UUID> workoutIds);
+
+    @Query("select w.id from WorkoutExercise w where w.workout.user = :user")
+    List<UUID> findIds(User user);
 }

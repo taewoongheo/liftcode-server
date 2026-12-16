@@ -166,6 +166,25 @@ class SyncControllerTest {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    @DisplayName("첫 동기화는 본문 없이 요청하고 access token 의 사용자 데이터를 모두 받는다")
+    void readAllForTokenUser() throws Exception {
+        User user = userRepository.save(new User("tester"));
+        mockMvc.perform(post("/sync")
+                .header("Authorization", bearer(user.getId()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createProgramBody("""
+                        {"name": "ProgramA", "progressStartedAt": "2026-11-26T09:00:00Z"}""")));
+
+        mockMvc.perform(post("/sync/initial").header("Authorization", bearer(user.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastSequence").isNumber())
+                .andExpect(jsonPath("$.resources.length()").value(1))
+                .andExpect(jsonPath("$.resources[0].resourceType").value("PROGRAM"))
+                .andExpect(jsonPath("$.resources[0].version").value(0))
+                .andExpect(jsonPath("$.resources[0].state.name").value("ProgramA"));
+    }
+
     private String bearer(UUID userId) {
         return "Bearer " + accessTokenIssuer.issue(userId);
     }

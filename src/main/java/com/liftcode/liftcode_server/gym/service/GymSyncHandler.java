@@ -341,6 +341,16 @@ class GymSyncHandler implements SyncHandler {
     }
 
     @Override
+    public List<UUID> findIds(User user) {
+        return gymRepository.findIds(user);
+    }
+
+    @Override
+    public List<UUID> findIds(User user, SyncResourceType resourceType) {
+        return resourceType == GYM ? findIds(user) : selectionRepository.findIds(user);
+    }
+
+    @Override
     public List<PullResource> readStates(User user, List<UUID> resourceIds) {
         // The IDs come from this user's change log, but another user may have created a deleted ID again.
         return gymRepository.findAllById(resourceIds).stream()

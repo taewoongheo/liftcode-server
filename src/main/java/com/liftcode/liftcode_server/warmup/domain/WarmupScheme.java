@@ -7,6 +7,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.NonNull;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
@@ -41,7 +42,9 @@ public class WarmupScheme extends VersionedEntity {
     private String exerciseKey;
 
     @ElementCollection
-    @CollectionTable(name = "warmup_steps", joinColumns = @JoinColumn(name = "scheme_id"))
+    @BatchSize(size = 100)
+    @CollectionTable(name = "warmup_steps", joinColumns = @JoinColumn(name = "scheme_id"),
+            indexes = @Index(name = "warmup_steps_scheme_id_idx", columnList = "scheme_id"))
     @OrderColumn(name = "position", nullable = false, columnDefinition = "integer check (position >= 0)")
     @OnDelete(action = OnDeleteAction.CASCADE)
     private List<WarmupStep> steps = new ArrayList<>();

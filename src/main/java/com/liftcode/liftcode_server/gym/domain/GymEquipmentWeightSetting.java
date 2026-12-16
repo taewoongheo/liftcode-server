@@ -4,6 +4,7 @@ import com.liftcode.liftcode_server.common.domain.VersionedEntity;
 import com.liftcode.liftcode_server.common.domain.WeightUnit;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
@@ -99,13 +100,17 @@ public class GymEquipmentWeightSetting extends VersionedEntity {
     }
 
     @ElementCollection
-    @CollectionTable(name = "gym_equipment_weight_ranges", joinColumns = @JoinColumn(name = "gym_equipment_weight_setting_id"))
+    @BatchSize(size = 100)
+    @CollectionTable(name = "gym_equipment_weight_ranges", joinColumns = @JoinColumn(name = "gym_equipment_weight_setting_id"),
+            indexes = @Index(name = "gym_equipment_weight_ranges_setting_id_idx", columnList = "gym_equipment_weight_setting_id"))
     @MapKeyColumn(name = "position", columnDefinition = "integer check (position >= 0)")
     @OnDelete(action = OnDeleteAction.CASCADE)
     private Map<Integer, WeightRange> ranges = new TreeMap<>();
 
     @ElementCollection
-    @CollectionTable(name = "gym_plate_denominations", joinColumns = @JoinColumn(name = "gym_equipment_weight_setting_id"))
+    @BatchSize(size = 100)
+    @CollectionTable(name = "gym_plate_denominations", joinColumns = @JoinColumn(name = "gym_equipment_weight_setting_id"),
+            indexes = @Index(name = "gym_plate_denominations_setting_id_idx", columnList = "gym_equipment_weight_setting_id"))
     @Column(name = "weight", nullable = false,
             check = @CheckConstraint(constraint = "weight > 0 and weight < 'Infinity'"))
     @OnDelete(action = OnDeleteAction.CASCADE)
