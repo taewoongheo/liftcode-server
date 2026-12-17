@@ -106,6 +106,5 @@ The program's `DELETE` always comes after the item's changes, and pull has no pa
 
 ## Known gaps
 
-- A database created before the cascade keeps the old foreign key, because `ddl-auto=update` does not change it. Recreate the foreign key or rebuild the schema (see `SCHEMA_CHANGES.md`).
 - An operation that deletes a program and one of its items fails with 500. See item 10 in `todo.md`.
 - An operation that deletes an item and its workout fails with 500, as for a program and its item.

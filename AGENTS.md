@@ -6,6 +6,11 @@ This repository is the production backend for the LiftCode app. The app client i
 
 - When the user describes a feature, first inspect the relevant screens, data flow, and API calls in `../LiftCode`, and report what the client does.
 
+## Database Schema
+
+- Change the schema only with a new Flyway migration in `src/main/resources/db/migration`, named `V<next number>__<description>.sql`. Never edit a migration that a database has run.
+- Hibernate runs with `ddl-auto=validate`, so the tests fail when the migrations and the entities differ.
+
 ## Documentation and Git
 
 - Write all repository documentation and commit messages in English.
