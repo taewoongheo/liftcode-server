@@ -95,8 +95,25 @@ class SyncPullConcurrencyTest {
         assertThat(response).isEqualTo(new InitialSyncResponse(0, List.of()));
     }
 
+    @Test
+    @DisplayName("pull 트랜잭션이 끝나기 전에는 같은 사용자의 다른 기기도 pull 하지 못하고 기다린다")
+    void pullWaitsForPull() throws Exception {
+        Supplier<PullResponse> pull = () -> syncService.pull(user.getId(), new PullRequest(UUID.randomUUID(), 0L));
+
+        runWhileOtherWaits(pull, pull);
+    }
+
     /** Runs the read, checks that a push waits while its transaction is open, and returns what it read. */
     private <T> T readWhilePushWaits(Supplier<T> read) throws Exception {
+        return runWhileOtherWaits(read, () -> {
+            PushResponse response = syncService.push(user.getId(), createProgramRequest());
+            assertThat(response.results().get(0).status()).isEqualTo(APPLIED);
+            return response;
+        });
+    }
+
+    /** Runs the read, checks that the other call waits while its transaction is open, and returns what it read. */
+    private <T> T runWhileOtherWaits(Supplier<T> read, Supplier<?> other) throws Exception {
         CountDownLatch hasRead = new CountDownLatch(1);
         CountDownLatch finishRead = new CountDownLatch(1);
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
@@ -110,13 +127,13 @@ class SyncPullConcurrencyTest {
             }));
             assertThat(hasRead.await(TIMEOUT_SECONDS, SECONDS)).isTrue();
 
-            Future<PushResponse> push = executor.submit(() -> syncService.push(user.getId(), createProgramRequest()));
+            Future<?> waiting = executor.submit(other::get);
             awaitLockWait();
-            assertThat(push.isDone()).isFalse();
+            assertThat(waiting.isDone()).isFalse();
 
             finishRead.countDown();
 
-            assertThat(push.get(TIMEOUT_SECONDS, SECONDS).results().get(0).status()).isEqualTo(APPLIED);
+            waiting.get(TIMEOUT_SECONDS, SECONDS);
             return reading.get(TIMEOUT_SECONDS, SECONDS);
         } finally {
             finishRead.countDown();
@@ -136,7 +153,7 @@ class SyncPullConcurrencyTest {
             }
             Thread.sleep(10);
         }
-        fail("push 가 읽기의 락을 기다리지 않았습니다.");
+        fail("읽기의 락을 기다리지 않았습니다.");
     }
 
     private static void await(CountDownLatch latch) {

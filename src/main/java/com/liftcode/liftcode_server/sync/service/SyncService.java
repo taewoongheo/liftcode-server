@@ -24,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -56,6 +57,9 @@ public class SyncService {
 
     /** PostgreSQL takes at most 65,535 parameters in a statement, and each ID is one. */
     private static final int MAX_IDS_PER_READ = 10_000;
+
+    /** How long the change log keeps an entry. A device that pulls more often than this misses none. */
+    private static final Duration CHANGE_LOG_RETENTION = Duration.ofDays(30);
 
     private final SyncChangeLogRepository syncChangeLogRepository;
     private final SyncDeviceStateRepository syncDeviceStateRepository;
@@ -147,13 +151,14 @@ public class SyncService {
                     .collect(Collectors.toMap(PullResource::resourceId, Function.identity()));
             ids.forEach(id -> resources.add(states.get(id)));
         }
-        return new InitialSyncResponse(syncChangeLogRepository.findLatestSequence(user), resources);
+        return new InitialSyncResponse(findLatestSequence(user), resources);
     }
 
     /**
      * Returns the change log entries after the device's cursor, with the current state of each resource they
      * changed. The device's own entries come back too, so it can drop queued operations whose push response it
-     * never received.
+     * never received. Rejects a cursor before a deleted entry, because the device would miss that change without
+     * knowing it. Such a device needs a first sync.
      */
     @Transactional
     public PullResponse pull(UUID userId, PullRequest request) {
@@ -166,12 +171,16 @@ public class SyncService {
             throw new InvalidRequestException("After sequence must be zero or greater: " + afterSequence);
         }
 
-        // push 는 같은 락을 배타 모드로 잡으므로, 이 pull 이 끝날 때까지 커밋하지 못한다.
-        User user = userRepository.findForShareById(userId).orElseThrow(
+        // No push commits between the reads below. A shared lock would do for that, but deleting old entries updates
+        // this row, and two pulls that both hold a shared lock would then wait for each other.
+        User user = userRepository.findForUpdateById(userId).orElseThrow(
                 () -> new UnauthenticatedException("The user was deleted"));
 
-        if (afterSequence > syncChangeLogRepository.findLatestSequence(user)) {
+        if (afterSequence > findLatestSequence(user)) {
             throw new InvalidRequestException("After sequence is ahead of the change log: " + afterSequence);
+        }
+        if (afterSequence < user.getPrunedSequence()) {
+            throw new InvalidRequestException("After sequence is behind the deleted change log: " + afterSequence);
         }
 
         recordPulledSequence(user, deviceId, afterSequence);
@@ -184,7 +193,26 @@ public class SyncService {
                 ? afterSequence
                 : pullSyncChangeLogs.getLast().getSequence();
 
-        return new PullResponse(lastSequence, operations, readResources(user, pullSyncChangeLogs));
+        PullResponse response = new PullResponse(lastSequence, operations, readResources(user, pullSyncChangeLogs));
+        pruneChangeLog(user, afterSequence);
+        return response;
+    }
+
+    /**
+     * Deletes the user's entries older than {@link #CHANGE_LOG_RETENTION}, up to the cursor the device sent. It may
+     * not receive the entries after it, which this pull returns, and has to be able to ask for them again.
+     */
+    private void pruneChangeLog(User user, long afterSequence) {
+        Instant createdBefore = Instant.now().minus(CHANGE_LOG_RETENTION);
+        syncChangeLogRepository.findLatestSequenceBefore(user, afterSequence, createdBefore).ifPresent(sequence -> {
+            syncChangeLogRepository.deleteUpTo(user, sequence);
+            userRepository.updatePrunedSequence(user, sequence);
+        });
+    }
+
+    /** Returns the sequence of the user's last change, also when its entry was deleted. */
+    private long findLatestSequence(User user) {
+        return Math.max(syncChangeLogRepository.findLatestSequence(user), user.getPrunedSequence());
     }
 
     /** Creates the device's state on its first pull, and rejects a cursor that moved backwards. */

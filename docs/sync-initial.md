@@ -2,7 +2,7 @@
 
 **Status.** Describes the first sync that `InitialSyncTest` and `SyncPullConcurrencyTest` cover. A first sync gives a device everything the user has. A pull (`SyncPullTest`) then gives it only what changed since.
 
-A device needs a first sync when it has no data of the account: a new device, a reinstalled app, a sign-in after a sign-out, or a sign-in with another account.
+A device needs a first sync when it has no data of the account: a new device, a reinstalled app, a sign-in after a sign-out, or a sign-in with another account. It also needs one when a pull rejects its cursor because it missed deleted entries of the change log (`sync-change-log-retention.md`).
 
 ## Request
 
@@ -33,9 +33,9 @@ The response is complete: there are no pages and no second request. It is compre
 
 ## Server processing
 
-1. Lock the user's row in shared mode, as a pull does. Respond with 401 if the user was deleted.
+1. Lock the user's row in shared mode. Respond with 401 if the user was deleted.
 2. Read the resources of each type from their tables.
-3. Read the sequence of the user's last change.
+3. Read the sequence of the user's last change, also when its entry was deleted.
 
 The lock makes the resources and `lastSequence` describe the same moment. A push locks the row in exclusive mode, so it waits until the first sync ends. Without the lock, this could happen:
 
