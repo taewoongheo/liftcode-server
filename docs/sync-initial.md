@@ -2,7 +2,7 @@
 
 **Status.** Describes the first sync that `InitialSyncTest` and `SyncPullConcurrencyTest` cover. A first sync gives a device everything the user has. A pull (`SyncPullTest`) then gives it only what changed since.
 
-A device needs a first sync when it has no data of the account: a new device, a reinstalled app, a sign-in after a sign-out, or a sign-in with another account. It also needs one when a pull rejects its cursor because it missed deleted entries of the change log (`sync-change-log-retention.md`).
+A device needs a first sync when it has no data of the account: a new device, a reinstalled app, a sign-in after a sign-out, or a sign-in with another account. It also needs one when a pull rejects its cursor because it missed cleared entries of the change log (`sync-change-log-retention.md`).
 
 ## Request
 
@@ -48,14 +48,10 @@ The lock makes the resources and `lastSequence` describe the same moment. A push
 
 The device would pull changes after 101, never receive the new name, and keep "PPL".
 
-The resources come from the tables and not from `sync_change_log`, so they stay complete when old log entries are deleted.
+The resources come from the tables and not from `sync_change_log`, so they stay complete when the values of old log entries are cleared.
 
 ## Client processing
 
-In one local transaction, delete the data of any other account on the device, insert the resources, and save `lastSequence`. Then pull from `lastSequence`. If the request fails or the app stops before the transaction commits, send the request again.
+In one local transaction, delete the synced data on the device, of this account or any other, insert the resources, and save `lastSequence`. Deleting this account's data matters after a rejected cursor: a resource that another device deleted is not in the response, and would otherwise stay. Then pull from `lastSequence`. If the request fails or the app stops before the transaction commits, send the request again.
 
 Data made as a guest is not deleted. The app queues it as creates and pushes it after the first sync. Some resources exist once for each user or key, such as the default warmup scheme or the note on an exercise. When the account already has one, keep the account's and drop the guest's create before the push, as `applyPull` does now. Otherwise the server answers the create with `CONFLICT` and stops there, and the creates after it wait for another pull and push.
-
-## Differences from the current client
-
-The client has no request for the first sync. `prepareInitialSync` (`src/infrastructure/sync/account/initial-sync.ts`) saves 0 as the last pulled sequence, and the next pull reads the whole change log. This works only while the log keeps every entry. Before old entries are deleted, send `POST /sync/initial` there and save the returned `lastSequence` instead of 0.

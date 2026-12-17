@@ -23,7 +23,7 @@ public class User extends VersionedEntity {
     @Column(nullable = false)
     private String name;
 
-    /** The last of the user's change log entries that was deleted, or 0 when none was. */
+    /** The last of the user's change log entries whose values were cleared, or 0 when none was. */
     @ColumnDefault("0")
     @Column(nullable = false)
     private long prunedSequence;

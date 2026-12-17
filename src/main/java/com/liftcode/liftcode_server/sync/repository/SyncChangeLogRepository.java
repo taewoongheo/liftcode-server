@@ -40,7 +40,22 @@ public interface SyncChangeLogRepository extends JpaRepository<SyncChangeLog, Lo
                                             @Param("lastSequence") long lastSequence,
                                             @Param("createdBefore") Instant createdBefore);
 
+    /**
+     * Empties the values of the user's entries after {@code afterSequence} up to {@code lastSequence}. An entry keeps
+     * its operation ID and the versions it produced, so a push that retries its operation still gets its first result.
+     */
     @Modifying(flushAutomatically = true)
-    @Query("delete from SyncChangeLog s where s.user = :user and s.sequence <= :lastSequence")
-    void deleteUpTo(@Param("user") User user, @Param("lastSequence") long lastSequence);
+    @Query(nativeQuery = true, value = """
+            update sync_change_log
+            set changes = coalesce((
+                select jsonb_agg(case when change ->> 'changeKind' = 'DELETE' then change
+                                      else jsonb_set(change, '{values}', '{}'::jsonb) end
+                                 order by position)
+                from jsonb_array_elements(changes) with ordinality as entry(change, position)
+            ), '[]'::jsonb)
+            where user_id = :userId and sequence > :afterSequence and sequence <= :lastSequence
+            """)
+    void clearValues(@Param("userId") UUID userId,
+                     @Param("afterSequence") long afterSequence,
+                     @Param("lastSequence") long lastSequence);
 }
