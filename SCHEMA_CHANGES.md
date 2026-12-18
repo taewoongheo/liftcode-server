@@ -199,3 +199,8 @@ The server signs users in and issues its own tokens, replacing Supabase Auth (`d
 - A push carries at most 100 operations and must have a `deviceId`, or it gets 400. The app's `PUSH_BATCH_SIZE` is 100, so keep it at 100 or less.
 - A workout log has at most 20 exercises, and each exercise at most 20 sets besides its warm-ups (the same as a workout) and at most 10 warm-ups. A log over that gets 400, which rejects the whole push, so the session must keep these limits before it completes.
 - A warm-up scheme, an exercise's or the default, has 1 to 10 steps, or it gets 400.
+
+## Access tokens signed with a key pair
+
+- Access tokens are signed with ES256 instead of HS256, and carry the key's ID in `kid`. The app sends them as before.
+- `GET /.well-known/jwks.json` publishes the public key without sign-in. The exercise asset worker should check an access token with it (`createRemoteJWKSet` on that URL, algorithm `ES256`) and needs no secret. Deploy the worker change with the app version that signs in with this server.
