@@ -93,6 +93,6 @@ FK 를 `workouts.program_item_id`(unique, not null)로 옮겼다. 아이템이 �
 
 ### 15. 워밍업, 신체, 목표, 설정을 동기화한다
 
-- [x] WARMUP_SCHEME, WARMUP_DEFAULT_SCHEME, USER_BODY_PROFILE, BODY_MEASUREMENT, MEASUREMENT_SETTING, GOAL, WORKOUT_SETTING, STATISTICS_SETTING, REST_TIMER_CATEGORY_OVERRIDE, REST_TIMER_EXERCISE_OVERRIDE 의 생성, 수정, 삭제를 만들었다(`docs/sync-push-warmup-scheme.md`, `sync-push-body.md`, `sync-push-goal.md`, `sync-push-settings.md`).
+- [x] WARMUP_SCHEME, WARMUP_DEFAULT_SCHEME, USER_BODY_PROFILE, BODY_MEASUREMENT, MEASUREMENT_SETTING, WORKOUT_SETTING, STATISTICS_SETTING, REST_TIMER_CATEGORY_OVERRIDE, REST_TIMER_EXERCISE_OVERRIDE 의 생성, 수정, 삭제를 만들었다(`docs/sync-push-warmup-scheme.md`, `sync-push-body.md`, `sync-push-goal.md`, `sync-push-settings.md`).
 
 결정적 ID 를 모두 없앴다. 사용자당 하나인 행(신체 프로필, 측정·운동·통계 설정)도 `user_id` 를 PK 로 쓰지 않고 무작위 ID 와 unique `user_id` 를 쓴다. "한 행만"은 `UniqueKeyConflicts` 로 생성할 때 검사해서, 늦게 올린 기기가 CONFLICT 를 받는다. 워밍업 기본값은 처음에 `warmup_schemes` 에 `exercise_key` null 로 함께 두었지만, null 끼리는 unique 가 막지 못해 클라이언트처럼 `warmup_default_schemes`(unique `user_id`)로 떼고 `WARMUP_DEFAULT_SCHEME` 으로 동기화한다. 이제 "한 행만"은 모두 DB unique 도 함께 지킨다.
