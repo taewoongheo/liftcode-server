@@ -87,7 +87,7 @@ Each gym and equipment pair has at most one bar weight. Store it in the nullable
 
 Reset a customization by deleting its scheme, instead of sending null steps. Resolve an exercise's scheme first, then the user's default, then the built-in 40% × 8, 60% × 5, and 80% × 3.
 
-## Goals, body measurements and exercise notes
+## Body measurements and exercise notes
 
 - Use a random UUID as the primary key of a new note. Existing notes keep their derived IDs. The pair `(user_id, exercise_key)` stays unique, and a create for an exercise that already has a note gets `CONFLICT` on it (see "Row-level sync"). Clearing a note keeps its ID and stores null.
 - Sync a note as `EXERCISE_NOTE` with a `CREATE` of `{ "exerciseKey", "note" }` and an `UPDATE` of `{ "note" }`, instead of the `exerciseNotes` map that `settingsChanges` sends. Clear a note with null, never an empty string. A note has no `DELETE` (`docs/sync-push-exercise-note.md`).
@@ -98,7 +98,7 @@ Reset a customization by deleting its scheme, instead of sending null steps. Res
   ```
 - Keep the user's local `measured_on` date when syncing a body measurement. The server manages its audit timestamps separately from the time of measurement.
 - Send the user's selected distance unit explicitly. The server defaults to `KM` and a fresh client database defaults to `mi`.
-- Sync a goal as `GOAL` with `{ "goal" }`, the whole goal as the app writes it (`docs/sync-push-goal.md`). Sync the body profile as `USER_BODY_PROFILE` with `sex`, `birthYear`, `heightCm`, and `weightKg` instead of a nested `bodyProfile`, a measurement as `BODY_MEASUREMENT` with its five fields instead of a nested `measurement`, and the distance unit as `MEASUREMENT_SETTING` (`docs/sync-push-body.md`).
+- Sync the body profile as `USER_BODY_PROFILE` with `sex`, `birthYear`, `heightCm`, and `weightKg` instead of a nested `bodyProfile`, a measurement as `BODY_MEASUREMENT` with its five fields instead of a nested `measurement`, and the distance unit as `MEASUREMENT_SETTING` (`docs/sync-push-body.md`).
 
 ## Workout and statistics settings
 

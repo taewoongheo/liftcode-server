@@ -198,11 +198,6 @@ class InitialSyncTest extends SyncPullTestSupport {
         pushed(user,
                 create(BODY_MEASUREMENT, values("measuredAt", "2026-12-12T23:30:00Z", "measuredOn", "2026-12-13",
                         "weightKg", 70.0, "bodyFatPercentage", null, "skeletalMuscleMassKg", null)),
-                create(GOAL, values("goal", values("startedAt", "2026-12-01T00:00:00.000Z",
-                        "updatedAt", "2026-12-01T00:00:00.000Z", "endedAt", null, "direction", "Bench my body weight",
-                        "conditions", List.of(values("id", "c1", "item", values("kind", "exercise",
-                                        "exerciseKey", "barbell_bench_press", "metric", "e1rm"),
-                                "comparison", "atLeast", "value", 100))))),
                 create(REST_TIMER_EXERCISE_OVERRIDE, values("exerciseId", exerciseKey, "duration", 90)),
                 create(WARMUP_SCHEME, values("exerciseKey", exerciseKey,
                         "steps", List.of(values("weightPercentage", 40, "reps", 8)))));

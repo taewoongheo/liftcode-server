@@ -1,4 +1,4 @@
--- The schema that Hibernate created from the entities on 2026-12-17, when Flyway replaced ddl-auto=update.
+-- The schema that Hibernate created from the entities on 2026-12-18, before the first release.
 -- Never edit a migration that a database has run: Flyway rejects a changed checksum. Add a new file instead.
     create table account_deletion_jobs (
         revenue_cat_deleted boolean not null,
@@ -45,16 +45,6 @@
         note text check ((length(trim(note)) between 1 and 500)),
         primary key (id),
         unique (user_id, exercise_key)
-    );
-
-    create table goals (
-        version integer default 0 not null,
-        created_at timestamp(6) with time zone default CURRENT_TIMESTAMP not null,
-        updated_at timestamp(6) with time zone default CURRENT_TIMESTAMP not null,
-        id uuid not null,
-        user_id uuid not null,
-        goal_json jsonb not null check ((jsonb_typeof(goal_json) = 'object' and jsonb_typeof(goal_json->'conditions') is not distinct from 'array' and jsonb_array_length(goal_json->'conditions') between 1 and 20 )),
-        primary key (id)
     );
 
     create table gym_equipment (
@@ -388,9 +378,6 @@
     create index IDXo52a3o7785j2220huvvgu9l54 
        on body_measurements (user_id, measured_on, measured_at);
 
-    create index IDX60qekqs7i2nnof57go8skgy5m 
-       on goals (user_id);
-
     create index gym_equipment_weight_ranges_setting_id_idx 
        on gym_equipment_weight_ranges (gym_equipment_weight_setting_id);
 
@@ -444,12 +431,6 @@
 
     alter table if exists exercise_notes 
        add constraint FKc8jh3ybmqhff6185hdgt4jljm 
-       foreign key (user_id) 
-       references users 
-       on delete cascade;
-
-    alter table if exists goals 
-       add constraint FKb1mp6ulyqkpcw6bc1a2mr7v1g 
        foreign key (user_id) 
        references users 
        on delete cascade;
