@@ -57,6 +57,8 @@ public class SyncService {
 
     /** PostgreSQL takes at most 65,535 parameters in a statement, and each ID is one. */
     private static final int MAX_IDS_PER_READ = 10_000;
+    /** The most operations one push may carry. The app sends at most 100 at a time (its PUSH_BATCH_SIZE). */
+    static final int MAX_OPERATIONS_PER_PUSH = 100;
 
     /** How long the change log keeps the values of an entry. A device that pulls more often than this misses none. */
     private static final Duration CHANGE_LOG_RETENTION = Duration.ofDays(30);
@@ -92,6 +94,12 @@ public class SyncService {
      */
     @Transactional
     public PushResponse push(UUID userId, PushRequest request) {
+        if (request.deviceId() == null) {
+            throw new InvalidRequestException("Device ID is required");
+        }
+        if (request.operations() == null || request.operations().size() > MAX_OPERATIONS_PER_PUSH) {
+            throw new InvalidRequestException("A push must carry 0 to " + MAX_OPERATIONS_PER_PUSH + " operations");
+        }
 
         // 같은 사용자의 push 를 직렬화한다. 다른 push 는 이 트랜잭션이 끝날 때까지 여기서 기다린다.
         User user = userRepository.findForUpdateById(userId).orElseThrow(

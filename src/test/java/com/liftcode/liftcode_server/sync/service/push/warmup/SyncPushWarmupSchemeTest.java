@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -208,6 +209,10 @@ class SyncPushWarmupSchemeTest extends SyncPushTestSupport {
         assertThatThrownBy(() -> push(user, defaultCreate(UUID.randomUUID(), List.of(step(101, 5)))))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("weightPercentage");
+        assertThatThrownBy(() -> push(user, defaultCreate(UUID.randomUUID(), Collections.nCopies(11, step(50, 5)))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most 10 steps");
+        push(user, defaultCreate(UUID.randomUUID(), Collections.nCopies(10, step(50, 5))));
     }
 
     @Test
@@ -278,6 +283,9 @@ class SyncPushWarmupSchemeTest extends SyncPushTestSupport {
         assertThatThrownBy(() -> push(user, schemeCreate(UUID.randomUUID(), "plank", List.of(step(101, 5)))))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("weightPercentage");
+        assertThatThrownBy(() -> push(user, schemeCreate(UUID.randomUUID(), "plank", Collections.nCopies(11, step(50, 5)))))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most 10 steps");
         assertThatThrownBy(() -> push(user, schemeCreate(UUID.randomUUID(), "plank", List.of(step(50, 0)))))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("reps");

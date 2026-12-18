@@ -23,6 +23,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -183,6 +184,39 @@ class SyncControllerTest {
                 .andExpect(jsonPath("$.resources[0].resourceType").value("PROGRAM"))
                 .andExpect(jsonPath("$.resources[0].version").value(0))
                 .andExpect(jsonPath("$.resources[0].state.name").value("ProgramA"));
+    }
+
+    @Test
+    @DisplayName("작업이 100개를 넘는 push 는 400 으로 거부한다")
+    void rejectPushOverOperationLimit() throws Exception {
+        User user = userRepository.save(new User("tester"));
+        String operation = """
+                {"operationId": "%s", "occurredAt": "2026-11-26T09:00:00Z", "changes": []}""";
+        String operations = String.join(",", IntStream.range(0, 101)
+                .mapToObj(i -> operation.formatted(UUID.randomUUID()))
+                .toList());
+
+        mockMvc.perform(post("/sync")
+                        .header("Authorization", bearer(user.getId()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"deviceId": "%s", "operations": [%s]}""".formatted(UUID.randomUUID(), operations)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("A push must carry 0 to 100 operations"));
+    }
+
+    @Test
+    @DisplayName("deviceId 가 없는 push 는 400 으로 거부한다")
+    void rejectPushWithoutDeviceId() throws Exception {
+        User user = userRepository.save(new User("tester"));
+
+        mockMvc.perform(post("/sync")
+                        .header("Authorization", bearer(user.getId()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"operations": []}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Device ID is required"));
     }
 
     private String bearer(UUID userId) {

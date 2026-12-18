@@ -8,10 +8,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static com.liftcode.liftcode_server.sync.domain.change.SyncChangeKind.CREATE;
 import static com.liftcode.liftcode_server.sync.domain.change.SyncResourceType.WORKOUT_LOG;
@@ -128,6 +130,43 @@ class SyncPushWorkoutLogValidationTest extends SyncPushTestSupport {
                 "Field 'setList' has an invalid value");
         assertRejected(logWithSets(List.of(with(setLogValues(UUID.randomUUID(), null, "WORKING", 60.0, 8),
                 "actualRir", 6))), "Field 'setList' has an invalid value");
+    }
+
+    @Test
+    @DisplayName("운동이 20 개를 넘거나, 한 운동의 워밍업이 아닌 세트가 20 개, 워밍업 세트가 10 개를 넘으면 거부한다")
+    void rejectTooManyExercisesOrSets() {
+        assertRejected(workoutLogValues("Push Day", plankLogs(21)), "Field 'exerciseList' must have at most 20 exercises");
+        assertRejected(logWithSets(sets("WORKING", 21)), "must have at most 20 sets besides its warm-ups");
+
+        UUID parentId = UUID.randomUUID();
+        List<Map<String, Object>> withDrops = new ArrayList<>(sets("WORKING", 19));
+        withDrops.add(setLogValues(parentId, null, "WORKING", 60.0, 8));
+        withDrops.add(setLogValues(UUID.randomUUID(), parentId, "DROP", 50.0, 8));
+        assertRejected(logWithSets(withDrops), "must have at most 20 sets besides its warm-ups");
+
+        assertRejected(logWithSets(sets("WARMUP", 11)), "must have at most 10 warm-up sets");
+    }
+
+    @Test
+    @DisplayName("운동 20 개, 한 운동에 워밍업이 아닌 세트 20 개와 워밍업 세트 10 개까지 받는다")
+    void acceptExercisesAndSetsAtTheLimit() {
+        push(user, workoutLogCreate(UUID.randomUUID(), workoutLogValues("Push Day", plankLogs(20))));
+
+        List<Map<String, Object>> withWarmups = new ArrayList<>(sets("WARMUP", 10));
+        withWarmups.addAll(sets("WORKING", 20));
+        push(user, workoutLogCreate(UUID.randomUUID(), logWithSets(withWarmups)));
+    }
+
+    private static List<Map<String, Object>> plankLogs(int count) {
+        return IntStream.range(0, count)
+                .mapToObj(i -> exerciseLogValues(UUID.randomUUID(), "plank", "TIME", List.of()))
+                .toList();
+    }
+
+    private static List<Map<String, Object>> sets(String setType, int count) {
+        return IntStream.range(0, count)
+                .mapToObj(i -> setLogValues(UUID.randomUUID(), null, setType, 60.0, 8))
+                .toList();
     }
 
     @Test

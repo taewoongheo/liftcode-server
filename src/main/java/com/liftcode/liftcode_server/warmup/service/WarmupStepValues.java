@@ -1,6 +1,7 @@
 package com.liftcode.liftcode_server.warmup.service;
 
 import com.liftcode.liftcode_server.exception.InvalidRequestException;
+import com.liftcode.liftcode_server.warmup.domain.WarmupScheme;
 import com.liftcode.liftcode_server.warmup.domain.WarmupStep;
 import jakarta.annotation.Nullable;
 
@@ -25,13 +26,16 @@ record WarmupStepValues(Double weightPercentage, @Nullable Integer reps) {
     }
 
     /**
-     * Applies the checks of the entity and the database before any write, so invalid steps return 400. A scheme has at
-     * least one step. Each step has a weight percentage of 0 to 100 and, optionally, 1 to 9,999 reps, as the app
+     * Applies the checks of the entity and the database before any write, so invalid steps return 400. A scheme has 1
+     * to {@link WarmupScheme#MAX_STEPS} steps. Each step has a weight percentage of 0 to 100 and, optionally, 1 to 9,999 reps, as the app
      * checks ({@code warmup/validation.ts}).
      */
     static void requireValid(List<WarmupStepValues> steps) {
         if (steps.isEmpty()) {
             throw new InvalidRequestException("Field 'steps' must have at least one step");
+        }
+        if (steps.size() > WarmupScheme.MAX_STEPS) {
+            throw new InvalidRequestException("Field 'steps' must have at most %d steps".formatted(WarmupScheme.MAX_STEPS));
         }
         for (WarmupStepValues step : steps) {
             if (step == null || step.weightPercentage() == null) {
