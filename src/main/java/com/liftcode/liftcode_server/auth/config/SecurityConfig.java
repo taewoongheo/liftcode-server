@@ -1,5 +1,7 @@
 package com.liftcode.liftcode_server.auth.config;
 
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,7 +11,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
@@ -18,12 +20,10 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
 
 /**
- * Requires a server-issued access token on every request except signing in, refreshing, and signing out.
+ * Requires a server-issued access token on every request except signing in, refreshing, signing out, and reading
+ * the public key that checks access tokens.
  * The token is read from the {@code Authorization: Bearer} header, and its subject is the user ID.
  */
 @Configuration
@@ -38,10 +38,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.POST,
                                 "/auth/google", "/auth/apple", "/auth/refresh", "/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
                 .build();
+    }
+
+    @Bean
+    public AccessTokenKey accessTokenKey(AuthProperties properties) {
+        return AccessTokenKey.of(properties.accessToken().privateKey(), properties.accessToken().publicKey());
     }
 
     /**
@@ -49,9 +55,9 @@ public class SecurityConfig {
      * Google or Apple ID token, fail. A token without {@code exp} also fails.
      */
     @Bean
-    public JwtDecoder jwtDecoder(AuthProperties properties) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(accessTokenKey(properties))
-                .macAlgorithm(MacAlgorithm.HS256)
+    public JwtDecoder jwtDecoder(AccessTokenKey key) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSource(new ImmutableJWKSet<>(key.publicJwkSet()))
+                .jwsAlgorithm(SignatureAlgorithm.ES256)
                 .build();
         JwtTimestampValidator timestamps = new JwtTimestampValidator();
         timestamps.setAllowEmptyExpiryClaim(false);
@@ -59,15 +65,9 @@ public class SecurityConfig {
         return decoder;
     }
 
+    /** Signs with the private key and puts the key's ID in each token, so a checker can find the public key. */
     @Bean
-    public JwtEncoder jwtEncoder(AuthProperties properties) {
-        return NimbusJwtEncoder.withSecretKey(accessTokenKey(properties))
-                .algorithm(MacAlgorithm.HS256)
-                .build();
-    }
-
-    private static SecretKey accessTokenKey(AuthProperties properties) {
-        byte[] secret = properties.accessToken().secret().getBytes(StandardCharsets.UTF_8);
-        return new SecretKeySpec(secret, "HmacSHA256");
+    public JwtEncoder jwtEncoder(AccessTokenKey key) {
+        return new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key.signingKey())));
     }
 }

@@ -3,14 +3,13 @@ package com.liftcode.liftcode_server.auth.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 
 /**
  * Settings for signing in and for the tokens the server issues. The client IDs are in
- * {@code application.properties}; set {@code liftcode.auth.access-token.secret} in {@code .env}. The server does
- * not start without them.
+ * {@code application.properties}; set {@code liftcode.auth.access-token.private-key} and {@code public-key} in
+ * {@code .env}. The server does not start without them.
  *
  * @param google      the Google OAuth clients whose ID tokens the server accepts
  * @param apple       the apps whose Apple identity tokens the server accepts
@@ -26,8 +25,9 @@ public record AuthProperties(Google google, Apple apple, AccessToken accessToken
         if (apple == null || apple.clientIds() == null || apple.clientIds().isEmpty()) {
             throw new IllegalStateException("Set liftcode.auth.apple.client-ids");
         }
-        if (accessToken == null || accessToken.secret() == null) {
-            throw new IllegalStateException("Set liftcode.auth.access-token.secret");
+        if (accessToken == null || accessToken.privateKey() == null || accessToken.publicKey() == null) {
+            throw new IllegalStateException(
+                    "Set liftcode.auth.access-token.private-key and liftcode.auth.access-token.public-key");
         }
     }
 
@@ -44,19 +44,11 @@ public record AuthProperties(Google google, Apple apple, AccessToken accessToken
     public record Apple(List<String> clientIds) {}
 
     /**
-     * @param secret the HMAC key for HS256, at least 32 bytes in UTF-8
-     * @param ttl    how long an access token is valid. A sign-out takes effect for issued access tokens only
-     *               after this time.
+     * @param privateKey the P-256 private key that signs access tokens with ES256, as a PKCS#8 PEM or its Base64 body
+     * @param publicKey  its public key, as an X.509 PEM or its Base64 body. The server publishes it at
+     *                   {@code /.well-known/jwks.json}.
+     * @param ttl        how long an access token is valid. A sign-out takes effect for issued access tokens only
+     *                   after this time.
      */
-    public record AccessToken(String secret, @DefaultValue("15m") Duration ttl) {
-
-        private static final int MIN_SECRET_BYTES = 32;
-
-        public AccessToken {
-            if (secret != null && secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
-                throw new IllegalStateException(
-                        "liftcode.auth.access-token.secret must be at least " + MIN_SECRET_BYTES + " bytes");
-            }
-        }
-    }
+    public record AccessToken(String privateKey, String publicKey, @DefaultValue("15m") Duration ttl) {}
 }

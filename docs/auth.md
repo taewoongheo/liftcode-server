@@ -6,7 +6,7 @@
 
 - The app signs in with Google Sign-In or Sign in with Apple and sends the provider's ID token to `POST /auth/google` or `POST /auth/apple`. The server verifies the token and returns an access token and a refresh token. Everything after that is the same for both providers.
 - A Google account and an Apple account are always separate users, even with the same email address.
-- Every request except `POST /auth/google`, `POST /auth/apple`, `POST /auth/refresh`, and `POST /auth/logout` sends `Authorization: Bearer <accessToken>`. The server reads the user from the token. A request without a valid token gets 401.
+- Every request except `POST /auth/google`, `POST /auth/apple`, `POST /auth/refresh`, `POST /auth/logout`, and `GET /.well-known/jwks.json` sends `Authorization: Bearer <accessToken>`. The server reads the user from the token. A request without a valid token gets 401.
 - Those four requests must not send an `Authorization` header. The server checks any access token it receives, even where none is needed, so an expired one gets 401 before the refresh or the sign-out runs.
 - An access token expires after 15 minutes. When a request gets 401, the app calls `POST /auth/refresh` and retries the request with the new access token.
 - A refresh token does not expire and is not rotated. It stops working when its device signs out or when the user signs out of every device. A user stays signed in until they sign out.
@@ -21,15 +21,22 @@ liftcode.auth.google.client-ids=1234-ios.apps.googleusercontent.com,1234-web.app
 liftcode.auth.apple.client-ids=com.taewoongheo.liftcode.app,com.taewoongheo.liftcode.app.dev
 ```
 
-The secret must stay out of the repository. Set it in `.env`:
+The private key must stay out of the repository. Make a P-256 key pair and set both halves in `.env`, each on one line as the Base64 body of its PEM. These commands append them without writing the key to a file:
 
-```properties
-liftcode.auth.access-token.secret=<at least 32 bytes, for example the output of: openssl rand -base64 48>
+```bash
+KEY=$(openssl ecparam -name prime256v1 -genkey -noout)
+PRIVATE=$(printf '%s\n' "$KEY" | openssl pkcs8 -topk8 -nocrypt | grep -v -- ----- | tr -d '\n')
+PUBLIC=$(printf '%s\n' "$KEY" | openssl ec -pubout 2>/dev/null | grep -v -- ----- | tr -d '\n')
+printf 'liftcode.auth.access-token.private-key=%s\nliftcode.auth.access-token.public-key=%s\n' "$PRIVATE" "$PUBLIC" >> .env
+unset KEY PRIVATE
 ```
+
+Full PEM, with real line breaks or with `\n` in their place, also works.
 
 - `google.client-ids` lists every client ID the app can request an ID token with. The token's `aud` must be one of them. List the iOS client ID, and the web client ID too if the app passes it to Google Sign-In as the server client ID.
 - `apple.client-ids` lists the bundle IDs of the app. Apple uses the bundle ID as the `aud` of a token issued to a native app, so there is nothing to register for sign-in.
-- `access-token.secret` signs the access tokens (HS256). Changing it invalidates every issued access token; each app then refreshes and continues.
+- `access-token.private-key` signs the access tokens (ES256), and `access-token.public-key` checks them. The server does not start unless they are a matching P-256 pair. Changing the pair invalidates every issued access token; each app then refreshes and continues.
+- `GET /.well-known/jwks.json` publishes the public key as a JWK set, with the key's thumbprint as `kid`. Another service, such as the exercise asset worker, checks an access token with it and cannot sign one. To change keys without logging anyone out, the set would have to list the old key until its last token expires; it lists one key today.
 - `liftcode.auth.access-token.ttl` (default `15m`) in `application.properties` sets how long an access token is valid.
 
 ## ID token checks

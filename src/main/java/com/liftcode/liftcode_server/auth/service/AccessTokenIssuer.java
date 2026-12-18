@@ -1,7 +1,7 @@
 package com.liftcode.liftcode_server.auth.service;
 
 import com.liftcode.liftcode_server.auth.config.AuthProperties;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -34,7 +34,7 @@ public class AccessTokenIssuer {
                 .issuedAt(now)
                 .expiresAt(now.plus(ttl))
                 .build();
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type("JWT").build();
+        JwsHeader header = JwsHeader.with(SignatureAlgorithm.ES256).type("JWT").build();
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 }
