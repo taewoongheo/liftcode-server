@@ -50,7 +50,7 @@ Both types use the same endpoint and request shape as other resources: `POST /sy
 | Key | Type | Meaning |
 |---|---|---|
 | `exerciseKey` | string | The exercise, which must be in the server's catalog. It cannot change, so an update does not send it. |
-| `steps` | array | The steps in order, at least one. An update replaces the whole list. |
+| `steps` | array | The steps in order, 1 to 10, so that one scheme adds no more warm-ups than a workout log may hold. An update replaces the whole list. |
 | `steps[].weightPercentage` | number | 0 to 100. |
 | `steps[].reps` | integer or null | 1 to 9,999, or null for no rep count. |
 

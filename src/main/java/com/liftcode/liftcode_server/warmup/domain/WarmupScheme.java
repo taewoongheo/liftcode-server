@@ -29,6 +29,9 @@ import java.util.UUID;
 @Getter
 public class WarmupScheme extends VersionedEntity {
 
+    /** The steps a scheme has at most, so that applying it once adds no more warm-ups than a log may hold. */
+    public static final int MAX_STEPS = 10;
+
     @Id
     private UUID id;
 

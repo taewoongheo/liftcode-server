@@ -53,7 +53,7 @@ Every key is required; a nullable one is sent as null.
 | `durationSeconds` | integer | The time the user spent, 0 or more. |
 | `notes` | string | The workout's notes, at most 500 characters. May be empty. |
 | `programId`, `programItemId`, `programNameSnapshot`, `itemPositionSnapshot` | UUID, UUID, string, integer | The program item the workout was completed from, with the program's name (1 to 50 characters) and the item's position (0 or more) at that time. All four are sent together, or all null for a workout outside a program. Plain values, so the log outlives the program. |
-| `exerciseList` | array | The exercises in the order the user did them. May be empty. |
+| `exerciseList` | array | The exercises in the order the user did them, at most 20, as in a workout. May be empty. |
 
 | Exercise key | Type | Meaning |
 |---|---|---|
@@ -61,7 +61,7 @@ Every key is required; a nullable one is sent as null.
 | `exerciseKey` | string | The exercise. It must be in the server's catalog. |
 | `trackingType` | string | What the exercise measured when it was done, as in the catalog: `REPS`, `WEIGHT_REPS`, `TIME`, or `TIME_DISTANCE`. |
 | `supersetWithNext` | boolean | Whether the exercise was done as a superset with the next one. |
-| `setList` | array | The sets in the order the user did them. May be empty. |
+| `setList` | array | The sets in the order the user did them. At most 20 sets that are not warm-ups, as in a workout's exercise, and at most 10 warm-ups, as in a warm-up scheme. May be empty. |
 
 | Set key | Type | Meaning |
 |---|---|---|

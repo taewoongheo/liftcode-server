@@ -24,7 +24,10 @@ import com.liftcode.liftcode_server.sync.service.StoredParents;
 import com.liftcode.liftcode_server.sync.service.SyncHandler;
 import com.liftcode.liftcode_server.sync.service.SyncValuesReader;
 import com.liftcode.liftcode_server.user.domain.User;
+import com.liftcode.liftcode_server.warmup.domain.WarmupScheme;
+import com.liftcode.liftcode_server.workout.domain.SetType;
 import com.liftcode.liftcode_server.workout.domain.Workout;
+import com.liftcode.liftcode_server.workout.domain.WorkoutExercise;
 import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
@@ -93,6 +96,10 @@ class WorkoutLogSyncHandler implements SyncHandler {
      * Checks the log as the database would, so an invalid log returns 400 instead of failing on a constraint, and
      * returns it with its names trimmed. Exercises must be in the catalog. Every exercise and set ID is used once, and
      * a set's parent is an earlier set of the same exercise.
+     * A log holds no more than a workout may: {@link Workout#MAX_EXERCISES} exercises, and
+     * {@link WorkoutExercise#MAX_SETS} sets in each exercise besides its warm-ups. The app's session keeps the same
+     * limits, because a session's changes can update the program. Warm-ups never reach the program, so they have their
+     * own limit, as many as one warm-up scheme may have ({@link WarmupScheme#MAX_STEPS}).
      */
     private WorkoutLogState checkValues(WorkoutLogState values) {
         String workoutName = LogValueChecks.trimName(values.workoutNameSnapshot(), "workoutNameSnapshot", Workout.MAX_NAME_LENGTH);
@@ -109,6 +116,10 @@ class WorkoutLogSyncHandler implements SyncHandler {
 
         String programName = checkProgramSnapshot(values);
 
+        if (values.exerciseList().size() > Workout.MAX_EXERCISES) {
+            throw new InvalidRequestException(
+                    "Field 'exerciseList' must have at most %d exercises".formatted(Workout.MAX_EXERCISES));
+        }
         Set<UUID> exerciseIds = new HashSet<>();
         Set<UUID> setIds = new HashSet<>();
         for (ExerciseState exercise : values.exerciseList()) {
@@ -165,6 +176,15 @@ class WorkoutLogSyncHandler implements SyncHandler {
                 throw new InvalidRequestException("Field 'setList' has an invalid value in set " + set.id());
             }
             earlierSets.add(set.id());
+        }
+        long warmups = exercise.setList().stream().filter(set -> set.setType() == SetType.WARMUP).count();
+        if (exercise.setList().size() - warmups > WorkoutExercise.MAX_SETS) {
+            throw new InvalidRequestException("Exercise %s must have at most %d sets besides its warm-ups"
+                    .formatted(exercise.id(), WorkoutExercise.MAX_SETS));
+        }
+        if (warmups > WarmupScheme.MAX_STEPS) {
+            throw new InvalidRequestException("Exercise %s must have at most %d warm-up sets"
+                    .formatted(exercise.id(), WarmupScheme.MAX_STEPS));
         }
     }
 

@@ -192,3 +192,10 @@ The server signs users in and issues its own tokens, replacing Supabase Auth (`d
 - Delete an account with `POST /account/delete` in place of the Supabase function `delete-account` (`docs/account-deletion.md`). The app must remember which provider the user signed in with, because the server does not return it. For Apple, call `AppleAuthentication.signInAsync()` just before the request and send its `authorizationCode` as `appleAuthorizationCode`; for Google, send `{}`. The confirmation text is no longer sent.
 - After 204, clear the local data as now and call `Purchases.logOut()` at once. The server deletes the RevenueCat customer within about a minute, and a later purchase request with the old user ID could create it again. After 503 nothing was deleted: keep the local data and offer a retry.
 - Remaining decision: what to do with changes that are still queued on a device that was signed out from another device, before its local account data is cleared.
+
+## Request limits
+
+- Each signed-in user may send 30 requests a minute. A request over the limit changes nothing and gets 429 with `Retry-After` in seconds. Retry after that time, as the app already does (`isRetryableSyncError`). See `docs/rate-limit.md`.
+- A push carries at most 100 operations and must have a `deviceId`, or it gets 400. The app's `PUSH_BATCH_SIZE` is 100, so keep it at 100 or less.
+- A workout log has at most 20 exercises, and each exercise at most 20 sets besides its warm-ups (the same as a workout) and at most 10 warm-ups. A log over that gets 400, which rejects the whole push, so the session must keep these limits before it completes.
+- A warm-up scheme, an exercise's or the default, has 1 to 10 steps, or it gets 400.
