@@ -125,7 +125,7 @@ A request without a valid access token gets 401 from Spring Security, with an em
 
 Two concurrent first sign-ins of one account both find no identity. The second insert violates the unique constraint and rolls back, and the server then reads the identity the first one created, so both get the same user.
 
-`provider` has a check constraint that lists the providers. `ddl-auto=update` does not change it, so a database created before Apple sign-in needs:
+`provider` has a check constraint that lists the providers. A new provider needs a migration that recreates it, as for Apple:
 
 ```sql
 ALTER TABLE user_identities DROP CONSTRAINT user_identities_provider_check;

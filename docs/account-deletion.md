@@ -79,13 +79,6 @@ awk 'NF {printf "%s\\n", $0}' AuthKey_XXXXXXXXXX.p8
 | `revenue_cat_deleted` | Whether RevenueCat has deleted the customer |
 | `created_at` | When the user was deleted. An old row means a step keeps failing; the log names the step and the error. |
 
-Every foreign key to `users` must be `ON DELETE CASCADE`; a test checks this. `ddl-auto=update` does not change existing foreign keys, so a database created before account deletion needs:
-
-```sql
-ALTER TABLE programs DROP CONSTRAINT fk9k50s05eujcmatxpbo7vfwby0;
-ALTER TABLE programs ADD CONSTRAINT fk9k50s05eujcmatxpbo7vfwby0 FOREIGN KEY (user_id) REFERENCES users ON DELETE CASCADE;
-ALTER TABLE workouts DROP CONSTRAINT fkpf8ql3wbw2drijbk1ugfvki3d;
-ALTER TABLE workouts ADD CONSTRAINT fkpf8ql3wbw2drijbk1ugfvki3d FOREIGN KEY (user_id) REFERENCES users ON DELETE CASCADE;
-```
+Every foreign key to `users` must be `ON DELETE CASCADE`; a test checks this.
 
 `set_logs.parent_set_log_id` and `workout_sets.parent_workout_set_id` have indexes for the cascade. With 720,000 sets in the table, deleting a user with 7,200 sets took 130 seconds without the `set_logs` index and 0.025 seconds with it.

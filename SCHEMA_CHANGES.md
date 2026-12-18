@@ -2,6 +2,8 @@
 
 Server schema changes to account for when updating the LiftCode client.
 
+Since 2026-12-17 the schema comes from the Flyway migrations in `src/main/resources/db/migration`. `V1__init.sql` holds every change below, so the upgrade SQL in these sections applies only to a database created before it. Such a database has no `flyway_schema_history` table, and the server does not start on it. Rebuild it: drop and recreate the `public` schema, and the server runs the migrations at its next start.
+
 ## Fractional indexing for ordered items
 
 - Server mappings use a string `sort_key` in place of integer `position` for workout exercises, workout sets, exercise logs, and set logs. Keys sort in ascending order and are unique within the parent list. `ProgramItem` also uses the shared `OrderedItem` mapping.
