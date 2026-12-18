@@ -1,0 +1,3 @@
+# Send only the jar to the builder. Everything else stays out of the image, .env with its secrets included.
+*
+!build/libs/liftcode-server-0.0.1-SNAPSHOT.jar
